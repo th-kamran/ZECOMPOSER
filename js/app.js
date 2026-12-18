@@ -6,7 +6,7 @@ import { parseHash, takeState, navigate } from './ui/router.js';
 import { drawCover } from './media/art.js';
 import { GENRES } from './core/theory.js';
 import { decodeShare } from './store/share.js';
-import { makeSong, renderSong } from './ui/songs.js';
+import { makeSong } from './ui/songs.js';
 import { songRow } from './ui/songcard.js';
 import { saveSong } from './store/library.js';
 import * as player from './ui/player.js';
@@ -46,11 +46,13 @@ async function route() {
   window.scrollTo(0, 0);
   try {
     if (name === 'home') cleanup = home(page);
-    else if (name === 's') { const c = await shared(page, args); if (token !== routeToken) return; cleanup = c; }
+    else if (name === 's') { const c = await shared(page, args); if (token !== routeToken) { if (typeof c === 'function') c(); return; } cleanup = c; }
     else if (PAGES[name]) {
       const mod = await PAGES[name]();
       if (token !== routeToken) return;
-      cleanup = (await mod.render(page, args, state)) || null;
+      const c = (await mod.render(page, args, state)) || null;
+      if (token !== routeToken) { if (typeof c === 'function') c(); return; }
+      cleanup = c;
     } else {
       mount(page, h('div', { class: 'empty' }, h('h3', {}, 'Page not found'), h('a', { href: '#/' }, 'Go home')));
     }
@@ -131,9 +133,11 @@ async function shared(root, args) {
     h('div', { class: 'stack', style: { maxWidth: '760px' } }, row,
       h('div', { class: 'row' }, h('button', { class: 'btn btn-accent', type: 'button', onClick: () => player.play(song) }, icon('play'), 'Play'), saveBtn,
         h('a', { class: 'btn', href: '#/create' }, 'Make your own'))));
-  row.setProgress(0.01);
-  renderSong(song, { onProgress: (v) => row.setProgress(v) }).then(() => row.setProgress(1)).catch((e) => { row.setProgress(1); toast(e.message, 'error'); });
-  return null;
+  // A song can be ten minutes long, so nothing is rendered until Play is
+  // pressed. The player does the render; the row shows its progress.
+  return player.onPlayer((st) => {
+    if (st.song?.id === song.id) row.setProgress(st.loading ? Math.max(0.01, player.progressHint) : 1);
+  });
 }
 
 window.addEventListener('hashchange', route);

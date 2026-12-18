@@ -5,6 +5,7 @@
 import { Kit } from './instruments.js';
 import { sing } from './vocals.js';
 import { Rng } from '../core/rng.js';
+import { abortError } from './render-queue.js';
 
 export const STEMS = ['drums', 'bass', 'harmony', 'melody', 'vocals'];
 export const STEM_LABELS = { drums: 'Drums', bass: 'Bass', harmony: 'Chords & pads', melody: 'Melody', vocals: 'Vocals' };
@@ -23,7 +24,13 @@ function impulse(ctx, seconds, decay, seed) {
   return b;
 }
 
-export async function renderScore(score, { sampleRate = 44100, onProgress } = {}) {
+// signal (optional AbortSignal) cancels the render: the promise rejects with
+// an AbortError at once. The context is then cut off from its output and
+// resumed, so it runs to its end on silence in a fraction of a second and is
+// freed. A context left suspended for good is never garbage collected in
+// Chrome: it would keep its whole output buffer (up to ~1 GB) alive.
+export async function renderScore(score, { sampleRate = 44100, onProgress, signal } = {}) {
+  if (signal?.aborted) throw abortError(signal);
   const spec = score.spec;
   const g = score.genre || {};
   const secPerBeat = 60 / score.bpm;
@@ -103,15 +110,37 @@ export async function renderScore(score, { sampleRate = 44100, onProgress } = {}
     const at = k * WINDOW - 0.2;
     if (at >= seconds - 0.1 || next >= events.length) return;
     ctx.suspend(at).then(() => {
+      // Cancelled: schedule nothing more, cut the output and let the
+      // context run out (see above).
+      if (signal?.aborted) { events.length = 0; drain(); return; }
       scheduleUntil((k + 1) * WINDOW);
       onProgress && onProgress(0.05 + 0.85 * (at / seconds));
       step(k + 1);
       ctx.resume();
     });
   };
+  // Called on abort and again at any suspend point reached afterwards (one
+  // may already be registered), so it must resume every time.
+  let cut = false;
+  const drain = () => {
+    if (!cut) { cut = true; try { merger.disconnect(); } catch { /* already */ } }
+    ctx.resume().catch(() => {});
+  };
   step(1);
 
-  const rendered = await ctx.startRendering();
+  const rendering = ctx.startRendering();
+  rendering.catch(() => {}); // after a cancel nobody awaits it
+  let onAbort = null;
+  const cancelled = signal && new Promise((_, reject) => {
+    onAbort = () => { reject(abortError(signal)); drain(); };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  let rendered;
+  try {
+    rendered = await (cancelled ? Promise.race([rendering, cancelled]) : rendering);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
   onProgress && onProgress(0.92);
   return mixdown(rendered, score);
 }

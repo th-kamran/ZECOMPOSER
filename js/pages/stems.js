@@ -160,7 +160,7 @@ export function render(root, args) {
     setBusy(true, 'Preparing the stems…');
     drawLoading();
     try {
-      const r = await renderSong(song, { onProgress: (v) => { if (token === selToken && alive) setProgress(v, `Preparing the stems… ${Math.round(v * 100)}%`); } });
+      const r = await renderSong(song, { onProgress: (v) => { if (token === selToken && alive) setProgress(v, `Preparing the stems… ${Math.round(v * 100)}%`); }, signal: ctrl.signal });
       if (!alive || token !== selToken || ctrl.signal.aborted) return;
       if (!r.stems) throw new Error('This song has no stems.');
       const items = [];
@@ -240,7 +240,7 @@ export function render(root, args) {
         const song = selected;
         if (useServer) src = { title: songTitle(song), blob: song.audio, song };
         else {
-          const r = await renderSong(song, { onProgress: (v) => setProgress(v * 0.15, 'Decoding the song…') });
+          const r = await renderSong(song, { onProgress: (v) => setProgress(v * 0.15, 'Decoding the song…'), signal: ctrl.signal });
           if (ctrl.signal.aborted || !alive) return;
           if (r.duration > MAX_SECONDS) throw new Error(`This song is ${fmtTime(r.duration)} long. The splitter accepts up to ${MAX_SECONDS / 60} minutes.`);
           src = { title: songTitle(song), channels: r.mix, sampleRate: r.sampleRate, song };

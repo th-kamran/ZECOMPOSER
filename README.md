@@ -41,15 +41,27 @@ or `npx serve .`. Opening `index.html` straight from disk does not work, because
 
 Browsers: recent Chrome, Edge, Firefox or Safari. Lyric videos come out as MP4 in Chrome, Edge and Safari, and as WebM in Firefox.
 
+## Live site
+
+**https://zemu-seven.vercel.app/** is deployed on Vercel from the `main` branch. Everything in the "In the browser" column above works there for every visitor, with nothing to install.
+
 ## Deploy for free
 
-It is plain static files, so any static host works:
+It is plain static files with no build step, so any static host works.
 
-- **GitHub Pages:** in the repository open Settings → Pages, choose "Deploy from a branch", branch `main`, folder `/ (root)`. The site appears at `https://th-kamran.github.io/zemu/`.
-- **Vercel:** import the repository, framework preset "Other", no build command, output directory `.`.
+- **Vercel (what the live site uses):** import the repository, framework preset "Other", leave the build command empty, output directory `.` (the project root). `vercel.json` already sets this (it skips the install and build, serves the project root and adds a few security headers), and `.vercelignore` leaves the server and tests out of the deploy. Every push to `main` redeploys.
 - **Netlify or Cloudflare Pages:** no build command, publish directory `.`.
+- **GitHub Pages:** Settings → Pages → Deploy from a branch, `main`, `/ (root)`.
 
 The page loads its fonts from Google Fonts and falls back to system fonts without them.
+
+### What runs where
+
+| Runs in every visitor's browser (on Vercel) | Needs the optional AI server on a computer you control |
+|---|---|
+| Song generator, lyrics, extend/remix/cover, stems of songs made here, upload splitter (DSP), lyric videos, sound effects, all downloads, library, share links | Realistic AI vocals (ACE-Step), Demucs stem splitting, Ollama lyrics, AudioLDM2 sound effects |
+
+Vercel only serves the static files; it never runs the AI models. The AI server runs on your own computer (or a studio machine). The live site can talk to it from that same computer: open **Settings → Local AI server** and press **Test connection**. `https://zemu-seven.vercel.app` is in the server's default allowed origins. Chrome may ask to allow the site to reach devices on your network; Safari may block an `https` page from calling a local `http` server, in which case run the studio locally too (`python3 -m http.server 8080`). If the server is off or unreachable, the app says so on the Settings page and every feature falls back to the built-in browser engine.
 
 ## Optional local AI server
 
@@ -89,6 +101,8 @@ vendor/                      lamejs (LGPL-3.0)
 4. The mix is balanced by loudness, limited, and handed to the player and the exporters.
 
 ## Tests
+
+GitHub Actions runs the unit and server tests on every push and pull request (`.github/workflows/test.yml`).
 
 ```bash
 npm install                      # puppeteer for the browser tests (dev only)

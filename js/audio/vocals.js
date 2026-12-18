@@ -25,13 +25,17 @@ const NOISY = /^(s|sh|ch|z|f|th|x|c[eiy])/;
 const PLOSIVE = /^(t|k|p|c|q|b|d|g)/;
 const SOFT = /^(m|n|l|r|w|y|v)/;
 
+// A note with `harm` set is a backing harmony under the lead: it skips the
+// breath and consonant noise (the lead already carries the words, and doubled
+// consonants sound smeared) and uses its own vibrato rate so the two voices
+// don't wobble in lockstep. That also makes it cheaper: fewer nodes per note.
 export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
-  const ctx = kit.ctx;
   const f = midiToFreq(midi);
+  const harm = !!note.harm;
   const vowel = note.vowel || 'a';
   const cons = (note.cons || '').toLowerCase();
   const table = (FORMANTS[voice] || FORMANTS.female)[vowel] || FORMANTS.female.a;
-  const consLen = NOISY.test(cons) ? 0.07 : PLOSIVE.test(cons) ? 0.025 : 0;
+  const consLen = harm ? 0 : NOISY.test(cons) ? 0.07 : PLOSIVE.test(cons) ? 0.025 : 0;
   const vt = t + consLen * 0.6;
   const end = t + Math.max(dur, 0.12);
 
@@ -44,11 +48,12 @@ export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
     o.connect(mix);
   });
   // Vibrato that comes in after the note settles
-  const vib = kit.osc('sine', 5.4, vt, end + 0.25);
+  const vib = kit.osc('sine', harm ? 4.9 : 5.4, vt, end + 0.25);
   const vg = kit.gain(0);
   vg.gain.setValueAtTime(0, vt);
   vg.gain.linearRampToValueAtTime(f * 0.014, vt + Math.min(0.45, Math.max(0.05, dur * 0.6)));
-  src.forEach((o) => vib.connect(vg).connect(o.frequency));
+  vib.connect(vg);
+  src.forEach((o) => vg.connect(o.frequency));
 
   // Vowel resonances
   const amp = kit.gain(0);
@@ -58,7 +63,7 @@ export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
   amp.gain.setTargetAtTime(peak * 0.85, vt + 0.1, 0.2);
   amp.gain.setTargetAtTime(0.0001, end, 0.04);
   for (const [freq, a] of table) {
-    const bp = kit.filter('bandpass', freq * (voice === 'female' ? 1 : 1) , freq / (freq < 1000 ? 90 : 140));
+    const bp = kit.filter('bandpass', freq, freq / (freq < 1000 ? 90 : 140));
     const g = kit.gain(a * 3.2);
     mix.connect(bp).connect(g).connect(amp);
   }
@@ -68,6 +73,7 @@ export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
   mix.connect(body).connect(bg).connect(amp);
   amp.connect(out);
 
+  if (harm) return;
   // Breath through the same mouth shape
   const n = kit.noiseSrc(vt, end + 0.1);
   const nb = kit.filter('bandpass', table[1][0], 2);

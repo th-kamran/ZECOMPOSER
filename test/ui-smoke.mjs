@@ -1,8 +1,9 @@
 // End-to-end smoke test of the studio in headless Chrome.
 // Usage: node test/ui-smoke.mjs   (needs: npm i -D puppeteer)
 // Covers: home, Create (simple + custom), playback, song dialog + stem mixer,
-// every download format, extend, remix, share link, library, all pages load,
-// and that no console/page errors or CSP violations happen.
+// every download format, extend, remix, share link (no render before Play),
+// switching songs mid-render, library, all pages load, and that no
+// console/page errors or CSP violations happen.
 import puppeteer from 'puppeteer';
 import { createServer } from 'node:http';
 import { readFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
@@ -35,6 +36,12 @@ await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath:
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+// Count song renders (each one is an OfflineAudioContext).
+await page.evaluateOnNewDocument(() => {
+  const Base = window.OfflineAudioContext;
+  window.__renders = 0;
+  window.OfflineAudioContext = class extends Base { constructor(...a) { super(...a); window.__renders++; } };
+});
 
 let failed = 0;
 const check = (ok, name, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); if (!ok) failed++; };
@@ -118,6 +125,15 @@ check(shareLink.includes('#/s/1'), 'share link encoded', `${shareLink.length} ch
 await page.goto(shareLink);
 await page.waitForSelector('.song');
 check(await page.$eval('.page-head h2', (e) => e.textContent.includes('song')), 'share link opens');
+// A shared song can be ten minutes long: nothing renders until Play.
+await page.reload();
+await page.waitForSelector('.song');
+await sleep(1500);
+const before = await page.evaluate(() => ({ renders: window.__renders, pending: !!document.querySelector('.song.pending') }));
+check(before.renders === 0 && !before.pending, 'share link waits for Play to render', JSON.stringify(before));
+await clickText('.page .btn', 'Play');
+await page.waitForSelector('.player button[aria-label="Pause"]', { timeout: 180000 });
+check(await page.evaluate(() => window.__renders === 1), 'shared song plays after Play');
 await page.goto(base + '/index.html#/s/1@@@bad');
 await page.waitForSelector('.empty h3');
 check(await page.$eval('.empty h3', (e) => /could not be opened/.test(e.textContent)), 'damaged share link handled');
@@ -132,6 +148,30 @@ await clickText('button.create-btn', 'Create');
 await page.waitForFunction(() => !document.querySelector('.song.pending') && !document.querySelector('.create-btn[disabled]'), { timeout: 180000 });
 const injected = await page.evaluate(() => !!document.querySelector('.song img, .song script'));
 check(!injected, 'titles and lyrics stay plain text');
+
+// Playing song A, then quickly song B, gives up on A's render.
+const [idA, idB] = await page.evaluate(async () => {
+  const { makeSong } = await import('/js/ui/songs.js');
+  const { saveSong } = await import('/js/store/library.js');
+  const a = makeSong({ title: 'Switch A', genre: 'rock', engine: 'lite', instrumental: true });
+  const b = makeSong({ title: 'Switch B', genre: 'jazz', engine: 'lite', instrumental: true });
+  await saveSong(a); await saveSong(b);
+  return [a.id, b.id];
+});
+await page.evaluate(async () => (await import('/js/ui/player.js')).stop());
+await page.goto(base + '/index.html#/library');
+await page.waitForSelector(`.song[data-id="${idA}"] .play-over`);
+await page.click(`.song[data-id="${idA}"] .play-over`);
+await sleep(150);
+await page.click(`.song[data-id="${idB}"] .play-over`);
+await page.waitForSelector('.player button[aria-label="Pause"]', { timeout: 180000 });
+const sw = await page.evaluate(async (idA, idB) => {
+  const songs = await import('/js/ui/songs.js');
+  const player = await import('/js/ui/player.js');
+  return { playsB: player.state().song?.id === idB, aRendered: !!songs.cached(idA), errorToasts: document.querySelectorAll('.toast.error').length };
+}, idA, idB);
+check(sw.playsB && !sw.aRendered && sw.errorToasts === 0, 'switching songs cancels the first render', JSON.stringify(sw));
+await page.evaluate(async () => (await import('/js/ui/player.js')).stop());
 
 // Every page loads without errors
 for (const p of ['lyrics', 'stems', 'video', 'sfx', 'library', 'explore', 'help', 'help/ai', 'settings', 'nope']) {

@@ -39,7 +39,7 @@ const FEATURES = [
 
 function aiGuide() {
   const origin = location.origin;
-  const isDefault = ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://localhost:5173', 'https://th-kamran.github.io'].includes(origin);
+  const isDefault = ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://localhost:5173', 'https://zemu-seven.vercel.app', 'https://th-kamran.github.io'].includes(origin);
   return h('div', { class: 'help-ai' },
     p('The optional ZECOMPOSER AI server runs free, open models on your own computer: full songs with real sung vocals, song extension, Demucs stems, AI lyrics and AI sound effects. There are no accounts, API keys or cloud services. It only listens on your own machine (127.0.0.1) by default.'),
 

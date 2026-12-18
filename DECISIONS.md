@@ -30,3 +30,9 @@ Choices made while building ZECOMPOSER, and why. Each can be revisited.
 ## 7. Repository name
 **Choice:** the repository is `th-kamran/zemu`; the app keeps the name ZECOMPOSER.
 **Why:** Kamram renamed the repository on 18 Dec 2026. The product name was not asked to change.
+
+## 8. Songs follow the requested length, and choruses get a harmony voice (Dec 18)
+
+**Choice:** when a song has a target length, the composer now fits the song to it (whole bars and sections, phrases still end on the home note), and vocal songs get a quieter harmony voice in choruses.
+**Why:** a 30-second request used to come out at about 70 seconds, and vocal songs ignored the length entirely. The harmony makes choruses lift.
+**Trade-off:** songs are rebuilt from their settings and seed, so songs saved and share links made before this change now sound a little different. New songs are stable again from here on. Custom mode with your own lyrics still lets the lyrics decide the structure.

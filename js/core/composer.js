@@ -39,8 +39,11 @@ export function normalizeSpec(input) {
   s.instrumental = !!s.instrumental;
   s.instruments = Array.isArray(s.instruments) ? s.instruments : [];
   s.extend = s.extend | 0;
+  const dur = cleanDuration(s.duration);
+  if (dur) s.duration = dur; else delete s.duration;
   if (!s.instrumental && !(s.lyrics || '').trim()) {
-    const w = writeLyrics({ topic: s.topic || '', mood: s.mood, seed: s.seed, structure: s.engine === 'lite' ? ['verse', 'chorus'] : ['verse', 'chorus', 'verse', 'chorus', 'bridge', 'chorus'] });
+    const w = s.duration ? writeFittedLyrics(s)
+      : writeLyrics({ topic: s.topic || '', mood: s.mood, seed: s.seed, structure: s.engine === 'lite' ? ['verse', 'chorus'] : ['verse', 'chorus', 'verse', 'chorus', 'bridge', 'chorus'] });
     s.lyrics = w.text;
     if (!s.title) s.title = w.title;
   }
@@ -79,21 +82,18 @@ function capPlan(plan, bpm) {
 }
 
 function planSections(spec, rng) {
-  return capPlan(planSectionsUncapped(spec, rng), spec.bpm);
+  return capPlan(spec.duration ? planToDuration(spec, rng) : planSectionsUncapped(spec, rng), spec.bpm);
 }
 
+// Without a requested duration the lyrics (or the engine) decide the song's
+// shape. This is the Custom mode path and the default for share links that
+// carry no duration.
 function planSectionsUncapped(spec, rng) {
   const plan = [];
   if (!spec.instrumental) {
     const parsed = parseLyrics(spec.lyrics);
     if (!parsed.some((p) => p.type === 'intro')) plan.push({ type: 'intro', bars: 4, lines: [] });
-    for (const p of parsed) {
-      let bars = 0;
-      for (const l of p.lines) bars += lineBars(l);
-      bars = Math.max(4, Math.ceil(bars / 4) * 4);
-      if (!p.lines.length) bars = 4;
-      plan.push({ type: p.type, bars, lines: p.lines });
-    }
+    for (const p of parsed) plan.push({ type: p.type, bars: sectionBars(p.lines), lines: p.lines });
     const chorus = parsed.filter((p) => p.type === 'chorus').pop();
     for (let i = 0; i < spec.extend; i++) {
       plan.push({ type: 'break', bars: 4, lines: [] });
@@ -102,28 +102,257 @@ function planSectionsUncapped(spec, rng) {
     }
     if (!parsed.some((p) => p.type === 'outro')) plan.push({ type: 'outro', bars: 4, lines: [] });
   } else {
-    let core;
-    if (spec.engine === 'lite') core = ['verse', 'chorus', 'verse', 'chorus'];
-    else if (spec.engine === 'wild') core = rng.pick([
-      ['verse', 'drop', 'break', 'verse', 'chorus', 'drop'],
-      ['verse', 'chorus', 'bridge', 'drop', 'chorus'],
-      ['break', 'verse', 'chorus', 'break', 'chorus', 'drop'],
-    ]);
-    else core = ['verse', 'chorus', 'verse', 'chorus', 'bridge', 'chorus'];
+    const core = instrumentalCore(spec, rng);
     for (let i = 0; i < spec.extend; i++) core.push('verse', 'chorus');
     plan.push({ type: 'intro', bars: 4, lines: [] });
     for (const c of core) plan.push({ type: c, bars: c === 'bridge' || c === 'break' ? 4 : 8, lines: [] });
     plan.push({ type: 'outro', bars: 4, lines: [] });
-    // Fit a requested duration by trimming or repeating the middle
-    if (spec.duration) {
-      const secPerBar = (4 * 60) / spec.bpm;
-      const want = Math.max(8, Math.round(spec.duration / secPerBar));
-      let total = plan.reduce((a, p) => a + p.bars, 0);
-      while (total > want + 4 && plan.length > 3) { total -= plan[plan.length - 2].bars; plan.splice(plan.length - 2, 1); }
-      while (total < want - 4) { const t = rng.pick(['verse', 'chorus']); plan.splice(plan.length - 1, 0, { type: t, bars: 8, lines: [] }); total += 8; }
-    }
   }
   return plan;
+}
+
+function instrumentalCore(spec, rng) {
+  if (spec.engine === 'lite') return ['verse', 'chorus', 'verse', 'chorus'];
+  if (spec.engine === 'wild') return rng.pick([
+    ['verse', 'drop', 'break', 'verse', 'chorus', 'drop'],
+    ['verse', 'chorus', 'bridge', 'drop', 'chorus'],
+    ['break', 'verse', 'chorus', 'break', 'chorus', 'drop'],
+  ]).slice();
+  return ['verse', 'chorus', 'verse', 'chorus', 'bridge', 'chorus'];
+}
+
+// ---------- Fitting a requested duration ----------
+// The song is built from whole bars and whole sections: a short request drops
+// sections (and, if it must, shortens them), a long one adds more. Intro and
+// outro lengths take up the last few bars. Every choice is a plain search over
+// a small set of candidates with a fixed order, so the result depends only on
+// the spec.
+
+export const MIN_DURATION = 15;
+export const MAX_DURATION = MAX_SONG_SECONDS;
+
+function cleanDuration(d) {
+  const x = Number(d);
+  if (!Number.isFinite(x) || x <= 0) return undefined;
+  return Math.round(Math.min(MAX_DURATION, Math.max(MIN_DURATION, x)) * 10) / 10;
+}
+
+function sectionBars(lines) {
+  if (!lines.length) return 4;
+  let bars = 0;
+  for (const l of lines) bars += lineBars(l);
+  return Math.max(4, Math.ceil(bars / 4) * 4);
+}
+
+function fitTarget(spec) {
+  const spb = (4 * 60) / spec.bpm;
+  const target = spec.duration;
+  const tol = Math.max(0.15 * target, 8);
+  return { spb, target, tol, bars: target / spb, tolBars: tol / spb, maxBars: Math.max(16, Math.floor(MAX_SONG_SECONDS / spb)) };
+}
+
+// [bars, penalty]: a 4-bar intro and outro are the norm.
+const INTRO_OPTS = [[4, 0], [2, 0.4], [8, 1.5], [1, 1.2], [0, 2]];
+const OUTRO_OPTS = [[4, 0], [2, 0.4], [1, 1.2], [8, 1]];
+
+// Best intro/outro around a body of `bodyBars`, with the body's own penalty.
+function frame(ft, bodyBars, pen) {
+  let best = null;
+  for (const [ib, ip] of INTRO_OPTS) {
+    for (const [ob, op] of OUTRO_OPTS) {
+      const total = ib + bodyBars + ob;
+      const err = Math.abs(total * ft.spb - ft.target);
+      const cost = pen + ip + op + (6 * err) / ft.tol + (err > ft.tol ? 40 + err : 0) + (total > ft.maxBars ? 1000 : 0);
+      if (!best || cost < best.cost) best = { cost, intro: ib, outro: ob };
+    }
+  }
+  return best;
+}
+
+function framed(fit, body, extendItems) {
+  const plan = [];
+  if (fit.intro) plan.push({ type: 'intro', bars: fit.intro, lines: [] });
+  plan.push(...body, ...extendItems);
+  plan.push({ type: 'outro', bars: fit.outro, lines: [] });
+  return plan;
+}
+
+function planToDuration(spec, rng) {
+  const ft = fitTarget(spec);
+  if (!spec.instrumental) {
+    const parsed = parseLyrics(spec.lyrics);
+    if (parsed.some((p) => p.lines.length)) {
+      const { fit, body } = fitVocal(parsed, ft);
+      const chorus = parsed.filter((p) => p.type === 'chorus').pop();
+      const ext = [];
+      for (let i = 0; i < spec.extend; i++) {
+        ext.push({ type: 'break', bars: 4, lines: [] });
+        ext.push(chorus ? { type: 'chorus', bars: sectionBars(chorus.lines), lines: chorus.lines } : { type: 'chorus', bars: 8, lines: [] });
+      }
+      return framed(fit, body, ext);
+    }
+  }
+  const { fit, body } = fitInstrumental(instrumentalCore(spec, rng), spec.engine, ft);
+  const ext = [];
+  for (let i = 0; i < spec.extend; i++) ext.push({ type: 'verse', bars: 8, lines: [] }, { type: 'chorus', bars: 8, lines: [] });
+  return framed(fit, body, ext);
+}
+
+const CLIMAX = new Set(['chorus', 'drop']);
+
+function fitInstrumental(core, engine, ft) {
+  const cycle = engine === 'wild' ? ['break', 'verse', 'drop', 'chorus'] : ['verse', 'chorus', 'bridge', 'chorus'];
+  const full = (t) => (t === 'bridge' || t === 'break' ? 4 : 8);
+  const main = core.slice();
+  let sum = main.reduce((a, t) => a + full(t), 0);
+  while (sum < ft.bars + ft.tolBars + 24 && main.length < 400) for (const t of cycle) { main.push(t); sum += full(t); }
+  // A very short piece may start right at the first climax.
+  const firstClimax = main.findIndex((t) => CLIMAX.has(t));
+  const seqs = [[main, 0]];
+  if (firstClimax > 0) seqs.push([main.slice(firstClimax), 1.5]);
+  let best = null;
+  for (const [seq, seqPen] of seqs) {
+    const b = fitInstrumentalSeq(seq, seqPen, full, ft);
+    if (!best || b.fit.cost < best.fit.cost) best = b;
+  }
+  return best;
+}
+
+function fitInstrumentalSeq(seq, seqPen, full, ft) {
+  let best = null;
+  let fullBars = 0;
+  for (let k = 1; k <= seq.length; k++) {
+    fullBars += full(seq[k - 1]);
+    const types = seq.slice(0, k);
+    const lastType = types[k - 1];
+    // Sections that may be halved (8 -> 4): verses first, then the rest,
+    // never the final section. Sections that may grow: bridges and breaks
+    // (4 -> 8), then a doubled final chorus (+8).
+    const shrink = [];
+    types.forEach((t, i) => { if (t === 'verse' && i < k - 1) shrink.push(i); });
+    types.forEach((t, i) => { if (t !== 'verse' && full(t) === 8 && i < k - 1) shrink.push(i); });
+    if (full(lastType) === 8) shrink.push(k - 1);
+    const grow = [];
+    types.forEach((t, i) => { if (full(t) === 4) grow.push([i, 4, 0.5]); });
+    if (CLIMAX.has(lastType)) grow.push([k - 1, 8, 0.8]);
+    const growMax = grow.reduce((a, g) => a + g[1], 0);
+    // Even fully halved this prefix is far too long: longer ones are too.
+    if (fullBars - 4 * shrink.length > ft.bars + ft.tolBars + 16) break;
+    if (fullBars + growMax + 16 < ft.bars - ft.tolBars) continue;
+    const endPen = seqPen + (CLIMAX.has(lastType) ? 0 : 2.5);
+    for (let m = 0; m <= shrink.length; m++) {
+      let growBars = 0, growPen = 0;
+      for (let gr = 0; gr <= grow.length; gr++) {
+        if (gr) { growBars += grow[gr - 1][1]; growPen += grow[gr - 1][2]; }
+        const bodyBars = fullBars - 4 * m + growBars;
+        if (m === shrink.length && full(lastType) === 8 && gr && grow[gr - 1][0] === k - 1) continue; // halved and doubled
+        const fit = frame(ft, bodyBars, endPen + 0.6 * m + (m === shrink.length && full(lastType) === 8 ? 0.6 : 0) + growPen);
+        if (!best || fit.cost < best.fit.cost) best = { fit, k, m, gr, shrink, grow };
+      }
+    }
+  }
+  const bars = seq.slice(0, best.k).map(full);
+  for (let i = 0; i < best.m; i++) bars[best.shrink[i]] -= 4;
+  for (let i = 0; i < best.gr; i++) bars[best.grow[i][0]] += best.grow[i][1];
+  return { fit: best.fit, body: seq.slice(0, best.k).map((type, i) => ({ type, bars: bars[i], lines: [] })) };
+}
+
+// Vocal songs keep the lyrics' order. Candidates: the first k sections
+// (optionally starting at the first chorus), verses cut to their first half,
+// the last section cut to its first lines, an instrumental solo between two
+// choruses, and repeats of the chorus to make it longer (the first repeat
+// after a short break or an instrumental solo, the rest after a break).
+function fitVocal(parsed, ft) {
+  const body = parsed.filter((p) => p.lines.length || !['intro', 'outro'].includes(p.type));
+  // A repeat sings the last chorus already heard; lyrics with no sung chorus
+  // at all get an instrumental one.
+  const anySung = body.some((p) => p.type === 'chorus' && p.lines.length);
+  const repFor = (items) => {
+    const c = items.filter((p) => p.type === 'chorus' && p.lines.length).pop();
+    if (c) return { type: 'chorus', bars: sectionBars(c.lines), lines: c.lines };
+    return anySung ? null : { type: 'chorus', bars: 8, lines: [] };
+  };
+  const hasChorus = body.some((p) => p.type === 'chorus');
+  const firstChorus = body.findIndex((p) => p.type === 'chorus');
+  const seqs = [[body, 0]];
+  if (firstChorus > 0) seqs.push([body.slice(firstChorus), 2]);
+  let best = null;
+  for (const [seq, seqPen] of seqs) {
+    for (let k = 1; k <= seq.length; k++) {
+      const prefix = seq.slice(0, k);
+      const canHalve = prefix.some((p) => p.type === 'verse' && p.lines.length >= 4);
+      for (const halve of canHalve ? [false, true] : [false]) {
+        const items = prefix.map((p) => ({
+          type: p.type,
+          lines: halve && p.type === 'verse' && p.lines.length >= 4 ? p.lines.slice(0, Math.ceil(p.lines.length / 2)) : p.lines,
+        }));
+        const barsOf = items.map((it) => sectionBars(it.lines));
+        const repItem = repFor(items);
+        const repBars = repItem ? 4 + repItem.bars : 0;
+        const total = barsOf.reduce((a, b) => a + b, 0);
+        const last = items[k - 1];
+        const truncs = [0];
+        if (total > ft.bars) for (let t = 1; t < last.lines.length; t++) truncs.push(t);
+        let prevBars = -1;
+        for (const t of truncs) {
+          const lastBars = sectionBars(last.lines.slice(0, last.lines.length - t));
+          if (lastBars === prevBars) continue;
+          prevBars = lastBars;
+          const bars = total - barsOf[k - 1] + lastBars;
+          if (t === 0 && bars - 8 > ft.bars + ft.tolBars + 16 && k > 1) continue;
+          const rMax = repItem ? Math.min(40, Math.max(0, Math.ceil((ft.bars - bars) / repBars)) + 1) : 0;
+          const soloOk = k >= 2 && items[k - 1].type === 'chorus' && items[k - 2].type === 'chorus';
+          for (let r = 0; r <= rMax; r++) {
+            for (const solo of soloOk || r ? [0, 4, 8] : [0]) {
+              const bodyBars = bars + r * repBars + solo;
+              const endType = r ? 'chorus' : last.type;
+              const sung = r || items.some((it) => it.type === 'chorus');
+              const pen = seqPen + (halve ? 1.5 : 0) + (t ? 1 + 0.4 * t : 0) + r * 1.0 + (solo ? 1 : 0)
+                + (endType === 'chorus' ? 0 : 1.5) + (hasChorus && !sung ? 2 : 0);
+              const fit = frame(ft, bodyBars, pen);
+              if (!best || fit.cost < best.fit.cost) best = { fit, items, t, r, solo, repItem };
+            }
+          }
+        }
+      }
+    }
+  }
+  const { items, t, r, solo, repItem } = best;
+  const out = items.map((it, i) => {
+    const lines = i === items.length - 1 && t ? it.lines.slice(0, it.lines.length - t) : it.lines;
+    return { type: it.type, bars: sectionBars(lines), lines, fromLyrics: true };
+  });
+  const soloItem = solo && { type: solo === 8 ? 'verse' : 'break', bars: solo, lines: [] };
+  if (soloItem && !r) out.splice(out.length - 1, 0, soloItem);
+  for (let i = 0; i < r; i++) {
+    out.push(...(i === 0 && soloItem ? [soloItem, { type: 'break', bars: 4, lines: [] }] : [{ type: 'break', bars: 4, lines: [] }]), { ...repItem });
+  }
+  return { fit: best.fit, body: out };
+}
+
+const TAG_NAME = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
+
+// Lyrics written for a requested duration: write enough sections, then keep
+// exactly the sections and lines that the song will sing, so the lyrics the
+// user sees match the song.
+function writeFittedLyrics(s) {
+  const ft = fitTarget(s);
+  const pattern = (n) => Array.from({ length: n }, (_, i) => (i < 6 ? ['verse', 'chorus', 'verse', 'chorus', 'bridge', 'chorus'][i] : i % 2 ? 'chorus' : 'verse'));
+  let w;
+  for (let n = 2; n <= 24; n++) {
+    w = writeLyrics({ topic: s.topic || '', mood: s.mood, seed: s.seed, structure: pattern(n) });
+    const bars = parseLyrics(w.text).reduce((a, p) => a + sectionBars(p.lines), 0);
+    if (bars + 8 >= ft.bars || w.text.length > 4800) break;
+  }
+  const { body } = fitVocal(parseLyrics(w.text), ft);
+  const out = [];
+  let verse = 0;
+  for (const p of body) {
+    if (!p.fromLyrics) continue;
+    const name = p.type === 'verse' ? `Verse ${++verse}` : TAG_NAME[p.type] || 'Verse';
+    out.push(`[${name}]`, ...p.lines, '');
+  }
+  return { title: w.title, text: out.join('\n').trim() };
 }
 
 export function compose(inputSpec) {
@@ -185,7 +414,7 @@ export function compose(inputSpec) {
   const chordAtBeat = (beat) => barInfo[Math.min(barInfo.length - 1, Math.max(0, Math.floor(beat / beatsPerBar)))];
 
   const tracks = {};
-  const track = (id, stem, inst, opts = {}) => (tracks[id] ||= { id, stem, inst, notes: [], gain: opts.gain ?? 1, pan: opts.pan ?? 0 });
+  const track = (id, stem, inst, opts = {}) => (tracks[id] ||= { id, stem, inst, notes: [], gain: opts.gain ?? 1, pan: opts.pan ?? 0, ...(opts.harmony ? { harmony: true } : {}) });
   const swingT = (step) => {
     let t = step * 0.25;
     if (step % 2 === 1) t += g.swing * 0.12;
@@ -469,11 +698,59 @@ export function compose(inputSpec) {
     return { onsets, durs: d.map((x) => x / unitsPerBeat * 0.92) };
   }
 
+  // Harmony line for a sung phrase: a diatonic third above the lead (or a
+  // third/sixth below when that sits better), kept on chord tones where the
+  // note is long or on a strong beat, inside a comfortable range for the
+  // voice, and moving as little as possible. null = the harmony rests.
+  function harmonize(mel, startBeat, range, keyShift) {
+    const pool = scaleNotes(spec.scale, spec.key + keyShift, range[0] - 14, range[1] + 14);
+    const lo = range[0] - 3, hi = range[1] + 2;
+    const top = Math.max(...mel.pitches);
+    const above = top + 4 <= hi;
+    const steps = above ? [2, -5, -2] : [-2, -5, 2];
+    const out = [];
+    let prev = null;
+    for (let i = 0; i < mel.pitches.length; i++) {
+      const m = mel.pitches[i];
+      const ch = chordAtBeat(startBeat + mel.onsets[i]);
+      const isTone = (x) => ch.tones.some((t) => ((x - t) % 12 + 12) % 12 === 0);
+      let idx = pool.indexOf(m);
+      if (idx < 0) idx = pool.findIndex((x) => x > m) - 1;
+      const ok = (c) => c != null && c >= lo && c <= hi && Math.abs(c - m) >= 3;
+      let pick = null, bestCost = Infinity;
+      steps.forEach((st, j) => {
+        const c = pool[idx + st];
+        if (!ok(c) || !isTone(c)) return;
+        const cost = j * 1.5 + (prev == null ? 0 : Math.abs(c - prev) * 0.5);
+        if (cost < bestCost) { bestCost = cost; pick = c; }
+      });
+      const weak = mel.durs[i] < 0.9 && !(Math.abs(mel.onsets[i] % 1) < 0.01 && Math.round(mel.onsets[i]) % 2 === 0);
+      if (pick == null && weak) {
+        // A short passing note: keep the parallel third even off the chord.
+        const c = pool[idx + steps[0]];
+        if (ok(c)) pick = c;
+      }
+      if (pick == null) {
+        // Any chord tone a third to a sixth away, on the harmony's side.
+        for (let d = 3; d <= 9 && pick == null; d++) {
+          for (const c of above ? [m + d, m - d] : [m - d, m + d]) if (c >= lo && c <= hi && isTone(c)) { pick = c; break; }
+        }
+      }
+      out.push(pick);
+      if (pick != null) prev = pick;
+    }
+    return out;
+  }
+
   // ---- Vocals ----
   const lyricLines = [];
   if (!spec.instrumental) {
     const vt = track('vocal', 'vocals', 'voice', { gain: 1 });
     const range = melodyRange(spec.voice);
+    // Quieter harmony voice in choruses, panned a little off centre. It
+    // carries the lead's vowels and consonants but no `syl`, so lyric
+    // displays and MIDI lyric events come from the lead only.
+    let ht = null;
     for (const s of sections) {
       if (!s.lines.length) continue;
       let beat = s.startBeat;
@@ -483,18 +760,25 @@ export function compose(inputSpec) {
         const bars = syl.length > 13 ? 4 : 2;
         if (!syl.length) { beat += bars * 4; return; }
         const key = `${s.type}|${li}|${text}|${s.shift}`;
-        let mel = memo.get(key);
+        const endTonic = li === s.lines.length - 1;
+        let mel = memo.get(`${key}|${endTonic}`);
         if (!mel) {
           const r = new Rng(hashString(`${spec.seed}:${key}`));
           const { onsets, durs } = rhythmFor(r, syl.length, bars);
-          const pitches = pitchLine(r, onsets, durs, beat, range, { up: isChorus ? 1.3 : s.type === 'bridge' ? 0.6 : 0, endTonic: li === s.lines.length - 1, keyShift: s.shift });
+          const pitches = pitchLine(r, onsets, durs, beat, range, { up: isChorus ? 1.3 : s.type === 'bridge' ? 0.6 : 0, endTonic, keyShift: s.shift });
           mel = { onsets, durs, pitches };
-          memo.set(key, mel);
+          if (isChorus) mel.harm = harmonize(mel, beat, range, s.shift);
+          memo.set(`${key}|${endTonic}`, mel);
         }
         lyricLines.push({ t: beat, d: bars * 4, text, section: s.label });
+        if (mel.harm && !ht) ht = track('vocalHarmony', 'vocals', 'voice', { gain: 0.5, pan: 0.22, harmony: true });
         mel.onsets.forEach((o, i) => {
           if (!syl[i]) return;
-          vt.notes.push({ t: beat + o, d: mel.durs[i], m: mel.pitches[i], v: 0.85 * (syl[i].first ? 1 : 0.9), syl: syl[i].text, vowel: vowelOf(syl[i].text), cons: consonantOf(syl[i].text) });
+          const v = 0.85 * (syl[i].first ? 1 : 0.9);
+          const vowel = vowelOf(syl[i].text), cons = consonantOf(syl[i].text);
+          vt.notes.push({ t: beat + o, d: mel.durs[i], m: mel.pitches[i], v, syl: syl[i].text, vowel, cons });
+          const hm = mel.harm && mel.harm[i];
+          if (hm != null) ht.notes.push({ t: beat + o, d: mel.durs[i], m: hm, v: v * 0.85, vowel, cons, harm: true });
         });
         beat += bars * 4;
       });

@@ -9,7 +9,8 @@ from pathlib import Path
 
 DEFAULT_ORIGINS = (
     "http://localhost:8080,http://127.0.0.1:8080,"
-    "http://localhost:5173,https://th-kamran.github.io"
+    "http://localhost:5173,https://zemu-seven.vercel.app,"
+    "https://th-kamran.github.io"
 )
 DEFAULT_HOSTS = "127.0.0.1,localhost,::1"
 

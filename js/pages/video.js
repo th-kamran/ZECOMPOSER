@@ -115,7 +115,7 @@ export function render(root, args) {
     job = ctrl;
     setBusy(true);
     try {
-      const r = await renderSong(s, { onProgress: (v) => { if (alive && job === ctrl) { bar.set(v * 0.05); progText.textContent = `Preparing the audio… ${Math.round(v * 100)}%`; } } });
+      const r = await renderSong(s, { onProgress: (v) => { if (alive && job === ctrl) { bar.set(v * 0.05); progText.textContent = `Preparing the audio… ${Math.round(v * 100)}%`; } }, signal: ctrl.signal });
       if (!alive || ctrl.signal.aborted) throw abortErr();
       if (!r.mix || !r.mix[0] || !r.mix[0].length) throw new Error('This song has no audio.');
       const buf = ctx.createBuffer(2, r.mix[0].length, r.sampleRate);

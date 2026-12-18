@@ -5,7 +5,7 @@ import { h, icon, iconBtn, popupMenu, toast, modal, confirmDialog, mount, chip }
 import * as player from './player.js';
 import {
   songTitle, songSubtitle, songTags, coverCanvas, downloadAs, withProgressToast, extendSong, remixSong, coverSong,
-  renderSong, STEM_LABELS, cached,
+  renderSong, STEM_LABELS, cached, isAbortError,
 } from './songs.js';
 import { saveSong, deleteSong } from '../store/library.js';
 import { shareUrl } from '../store/share.js';
@@ -142,6 +142,7 @@ export function openSong(song, { stems = false } = {}) {
   let lineEls = [];
   let unsub = null;
   let closed = false;
+  const gone = new AbortController(); // the dialog stops waiting for its render
 
   const buildLyrics = (lines) => {
     if (song.spec.instrumental) { mount(lyricsBox, h('span', { class: 'muted' }, 'Instrumental — no lyrics.')); lineEls = []; return; }
@@ -197,15 +198,15 @@ export function openSong(song, { stems = false } = {}) {
       lyricsBox,
       status,
       mixerBox)),
-  { label: songTitle(song), onClose: () => { closed = true; unsub && unsub(); player.setMode('mix'); player.resetStemGains(); } });
+  { label: songTitle(song), onClose: () => { closed = true; gone.abort(); unsub && unsub(); player.setMode('mix'); player.resetStemGains(); } });
 
   status.textContent = 'Preparing the audio…';
-  renderSong(song, { onProgress: (v) => { status.textContent = `Preparing the audio… ${Math.round(v * 100)}%`; } }).then((r) => {
+  renderSong(song, { signal: gone.signal, onProgress: (v) => { status.textContent = `Preparing the audio… ${Math.round(v * 100)}%`; } }).then((r) => {
     status.textContent = '';
     buildLyrics(r.lyricLines);
     buildMixer(r);
     if (stems && !closed) player.play(song, { stems: true });
-  }).catch((e) => { status.textContent = 'Could not make the audio: ' + (e.message || e); });
+  }).catch((e) => { if (!isAbortError(e)) status.textContent = 'Could not make the audio: ' + (e.message || e); });
 
   let lastOn = null;
   unsub = player.onPlayer((st) => {
