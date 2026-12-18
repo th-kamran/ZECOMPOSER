@@ -283,3 +283,18 @@ test('trimmed lyrics keep their ad-libs with their lines', () => {
   }
   assert.ok(trimmed >= 2, `${trimmed} trimmed`);
 });
+
+test('Studio key changes only in styles that suit them', () => {
+  for (const genre of ['lofi', 'trap', 'ambient']) {
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = compose({ genre, engine: 'studio', seed, instrumental: true });
+      assert.deepEqual([...new Set(s.sections.map((x) => x.shift || 0))], [0], `${genre} seed ${seed} changed key`);
+    }
+  }
+  let lifted = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = compose({ genre: 'pop', engine: 'studio', seed, instrumental: true });
+    if (s.sections.some((x) => x.shift)) lifted++;
+  }
+  assert.ok(lifted > 0, 'pop still lifts sometimes');
+});

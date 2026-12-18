@@ -683,7 +683,12 @@ export function compose(inputSpec) {
   // Lay out sections in time
   const sections = [];
   let bar = 0;
-  const keyChangeAt = (engine === 'wild' || (engine === 'studio' && rng.chance(0.3)))
+  // A song not arranged may still move up a tone for its last chorus: always
+  // with Wild, sometimes with Studio, but with Studio only in the styles where
+  // a lift suits them (LIFTS). The roll is made either way so every other
+  // choice in the song stays the same.
+  const studioLift = engine === 'studio' && rng.chance(0.3) && !!LIFTS[spec.genre];
+  const keyChangeAt = (engine === 'wild' || studioLift)
     ? plan.map((p, i) => (p.type === 'chorus' ? i : -1)).filter((i) => i >= 0).pop() : -1;
   // An arranged long song decides its own key lift (see arrangeRepeats): it
   // holds from the lifted chorus to the end.

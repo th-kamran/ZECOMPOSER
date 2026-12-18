@@ -59,3 +59,6 @@ Choices made while building ZECOMPOSER, and why. Each can be revisited.
 ## 14. GitHub Pages is the live host (Dec 18)
 **Choice:** https://th-kamran.github.io/zemu/ serves `main` with no build and no extra account, and was checked live (a song made and played, phone width). The Vercel project stays set up in `vercel.json`, but it shows a 404 until it is linked to the repository in Vercel's settings, which only the owner can do.
 **Trade-off:** none for visitors; both hosts serve the same files.
+
+## 15. Key changes only where they suit, MIDI lyrics from the lead (Dec 18)
+**Choice:** with the Studio engine, a song that isn't arranged moves up a tone for its last chorus only in the styles where that suits them (the same list as decision 12); lo-fi, trap, ambient and other loop or drone styles stay in one key. Wild still changes key in any style. Only songs that used to change key sound different. MIDI downloads carry lyric events from the lead voice only, so karaoke players and DAWs show one clean line; ad-libs stay on their own named track without words.
