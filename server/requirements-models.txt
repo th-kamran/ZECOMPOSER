@@ -1,0 +1,19 @@
+# Model packages (large downloads). Install the core requirements first.
+#
+# PyTorch: for an NVIDIA GPU, install the CUDA build that matches your driver
+# FIRST, following https://pytorch.org/get-started/locally/ , e.g.
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+# Otherwise the line below installs the default build (CPU on Windows/Linux,
+# Apple-silicon support on macOS).
+torch
+torchaudio
+demucs
+diffusers
+transformers
+accelerate
+scipy
+#
+# ACE-Step is not on PyPI; install it from its GitHub repository AFTER this file:
+#   pip install git+https://github.com/ace-step/ACE-Step.git
+# (Its version is deliberately not pinned here; the adapter adapts to the
+# installed pipeline's signature.)
