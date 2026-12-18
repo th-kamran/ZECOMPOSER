@@ -24,6 +24,7 @@ from .audio_util import ALLOWED_EXTS, sniff_audio
 MAX_FIELD_BYTES = 16 * 1024
 MAX_FIELDS = 12
 MULTIPART_OVERHEAD = 1024 * 1024  # boundaries, headers and text fields
+MAX_PART_HEADER_BYTES = 8 * 1024  # one part header line (name or value)
 
 
 @dataclass
@@ -62,9 +63,15 @@ class _State:
         self._buf = bytearray()
 
     def on_header_field(self, data: bytes, start: int, end: int) -> None:
+        if len(self._hfield) + (end - start) > MAX_PART_HEADER_BYTES:
+            self.fail(400, "Multipart part header is too long.")
+            return
         self._hfield += data[start:end]
 
     def on_header_value(self, data: bytes, start: int, end: int) -> None:
+        if len(self._hvalue) + (end - start) > MAX_PART_HEADER_BYTES:
+            self.fail(400, "Multipart part header is too long.")
+            return
         self._hvalue += data[start:end]
 
     def on_header_end(self) -> None:

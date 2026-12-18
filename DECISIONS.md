@@ -1,0 +1,32 @@
+# Decisions
+
+Choices made while building ZECOMPOSER, and why. Each can be revisited.
+
+## 1. Browser-first engine, optional local AI server
+**Choice:** every feature works in the browser with procedural synthesis; real AI models run on an optional server on the studio's own computer.
+**Why:** the brief was "free" with every feature. Hosted AI music APIs cost money per song and need accounts. A static site is free to host anywhere, and free open models (ACE-Step, Demucs, Ollama, AudioLDM2) can run locally when a GPU is available.
+**Trade-off:** the built-in singing voice sounds synthetic and the built-in stem splitter is DSP, not ML.
+
+## 2. Songs are stored as settings + seed
+**Choice:** the library and share links keep the song settings and a seed, not audio. Audio is rendered again when needed.
+**Why:** a song is a few KB instead of tens of MB, share links need no server, and backups stay small. Only local-AI songs keep audio.
+
+## 3. Two versions per click
+**Choice:** Create makes two versions (same title and lyrics, different seeds), changeable to one in Settings.
+**Why:** this matches how AI song tools are used: pick the better take.
+
+## 4. Song length capped at 10 minutes
+**Choice:** compositions longer than 10 minutes are trimmed, keeping the outro.
+**Why:** a share link or pasted lyrics could otherwise ask for an hours-long render and crash the tab.
+
+## 5. Design language
+**Choice:** warm gradient mesh and floating pill nav (Capgen), bold tight headlines with one italic serif accent word (AuraBio), white 28px-radius cards and letter-spaced eyebrows (Zeyks Book), navy studio panels with an orange-red accent and segmented tabs (GoRide). Fonts: Plus Jakarta Sans, Inter and Instrument Serif.
+**Why:** the brief asked to combine the four sites' designs.
+
+## 6. No accounts or cloud storage
+**Choice:** the library lives in the browser (IndexedDB) with JSON backup and restore.
+**Why:** free to run, private, and works offline once loaded. Cloud sync would need a paid backend or accounts.
+
+## 7. Repository name
+**Choice:** the repository is `th-kamran/zemu`; the app keeps the name ZECOMPOSER.
+**Why:** Kamram renamed the repository on 18 Dec 2026. The product name was not asked to change.

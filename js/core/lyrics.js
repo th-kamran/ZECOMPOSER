@@ -18,7 +18,7 @@ export function parseLyrics(text = '') {
     const tag = line.match(/^\[([^\]]+)\]$/) || line.match(/^\(([^)]+)\)$/) || line.match(/^(verse|chorus|bridge|intro|outro|hook|pre-chorus)\s*\d*\s*:?$/i);
     if (tag) {
       const name = tag[1].toLowerCase().replace(/\d+/g, '').trim();
-      const type = TAG_MAP[name] || Object.entries(TAG_MAP).find(([k]) => name.startsWith(k))?.[1] || 'verse';
+      const type = (Object.hasOwn(TAG_MAP, name) && TAG_MAP[name]) || Object.entries(TAG_MAP).find(([k]) => name.startsWith(k))?.[1] || 'verse';
       cur = { type, lines: [] };
       sections.push(cur);
       continue;

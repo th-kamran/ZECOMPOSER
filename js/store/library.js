@@ -89,7 +89,16 @@ export async function listSongs() {
   return all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
+// Songs deleted in this tab, so a render that finishes later doesn't save a
+// deleted song back into the library.
+const deletedIds = new Set();
+let clearedAt = 0;
+export function wasDeleted(song) {
+  return !!song && (deletedIds.has(song.id) || (clearedAt > 0 && (song.createdAt || 0) <= clearedAt));
+}
+
 export async function deleteSong(id) {
+  deletedIds.add(id);
   const db = await open();
   if (!db) memory.delete(id);
   else await tx(db, 'readwrite', (s) => req2p(s.delete(id)));
@@ -97,6 +106,7 @@ export async function deleteSong(id) {
 }
 
 export async function clearLibrary() {
+  clearedAt = Date.now();
   const db = await open();
   if (!db) memory.clear();
   else await tx(db, 'readwrite', (s) => req2p(s.clear()));
@@ -110,6 +120,7 @@ export async function exportLibrary() {
 }
 
 export async function importLibrary(text, cleanSpec) {
+  if (typeof text !== 'string') throw new Error('That file is not a ZECOMPOSER backup.');
   if (text.length > 20 * 1024 * 1024) throw new Error('That backup file is too large.');
   let data;
   try { data = JSON.parse(text); } catch { throw new Error('That file is not a ZECOMPOSER backup.'); }
@@ -120,12 +131,17 @@ export async function importLibrary(text, cleanSpec) {
     if (raw.source && raw.source !== 'engine') continue; // local-AI audio isn't in backups
     let spec;
     try { spec = cleanSpec(raw.spec); } catch { continue; }
-    const id = typeof raw.id === 'string' && /^[a-z0-9]{6,32}$/.test(raw.id) ? raw.id : newId();
+    let id = typeof raw.id === 'string' && /^[a-z0-9]{6,32}$/.test(raw.id) ? raw.id : newId();
+    // Never overwrite a local-AI song (its audio isn't in any backup).
+    const existing = await getSong(id);
+    if (existing && existing.source === 'ai') id = newId();
+    const now = Date.now();
     await saveSong({
       id, spec, kind: 'song', source: 'engine',
       favorite: raw.favorite === true,
-      createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
-      duration: Number.isFinite(raw.duration) ? raw.duration : undefined,
+      // Out-of-range dates break date formatting (the certificate, sorting).
+      createdAt: Number.isFinite(raw.createdAt) && raw.createdAt > 0 && raw.createdAt <= now + 864e5 ? raw.createdAt : now,
+      duration: Number.isFinite(raw.duration) && raw.duration > 0 && raw.duration <= 3600 ? raw.duration : undefined,
     });
     n++;
   }

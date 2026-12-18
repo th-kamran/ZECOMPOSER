@@ -14,6 +14,7 @@ export const ENGINES = {
 
 const INTENSITY = { intro: 'low', verse: 'mid', prechorus: 'mid', chorus: 'high', bridge: 'low', break: 'low', drop: 'high', outro: 'low' };
 const LABEL = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
+for (const table of [ENGINES, INTENSITY, LABEL]) Object.setPrototypeOf(table, null);
 
 // Fill defaults so a partial spec (from the UI or a share link) is complete.
 export function normalizeSpec(input) {
@@ -47,14 +48,48 @@ export function normalizeSpec(input) {
   return s;
 }
 
+// Longest song the engine will make. A share link or pasted lyrics can hold
+// thousands of short lines (or hundreds of [Intro] tags); without a cap that
+// is an hours-long song that no browser can render. Sections past the cap are
+// dropped (the outro is kept); the last section that fits keeps only the lyric
+// lines that fit.
+export const MAX_SONG_SECONDS = 600;
+const lineBars = (l) => (lineSyllables(l).length > 13 ? 4 : 2);
+
+function capPlan(plan, bpm) {
+  const maxBars = Math.max(16, Math.floor(MAX_SONG_SECONDS / ((4 * 60) / bpm)));
+  if (plan.reduce((a, p) => a + p.bars, 0) <= maxBars) return plan;
+  const last = plan[plan.length - 1];
+  const outro = last && last.type === 'outro' && !last.lines.length ? last : null;
+  let budget = maxBars - (outro ? outro.bars : 0);
+  const out = [];
+  for (const p of outro ? plan.slice(0, -1) : plan) {
+    if (p.bars <= budget) { out.push(p); budget -= p.bars; continue; }
+    const room = Math.floor(budget / 4) * 4;
+    if (p.lines.length && room >= 4) {
+      const lines = []; let bars = 0;
+      for (const l of p.lines) { const b = lineBars(l); if (bars + b > room) break; lines.push(l); bars += b; }
+      if (lines.length) out.push({ ...p, lines, bars: Math.max(4, Math.ceil(bars / 4) * 4) });
+    }
+    break;
+  }
+  if (outro) out.push(outro);
+  out.capped = true;
+  return out;
+}
+
 function planSections(spec, rng) {
+  return capPlan(planSectionsUncapped(spec, rng), spec.bpm);
+}
+
+function planSectionsUncapped(spec, rng) {
   const plan = [];
   if (!spec.instrumental) {
     const parsed = parseLyrics(spec.lyrics);
     if (!parsed.some((p) => p.type === 'intro')) plan.push({ type: 'intro', bars: 4, lines: [] });
     for (const p of parsed) {
       let bars = 0;
-      for (const l of p.lines) bars += lineSyllables(l).length > 13 ? 4 : 2;
+      for (const l of p.lines) bars += lineBars(l);
       bars = Math.max(4, Math.ceil(bars / 4) * 4);
       if (!p.lines.length) bars = 4;
       plan.push({ type: p.type, bars, lines: p.lines });
@@ -514,5 +549,6 @@ export function compose(inputSpec) {
     tracks: list,
     lyricLines,
     genre: g,
+    capped: !!plan.capped,
   };
 }

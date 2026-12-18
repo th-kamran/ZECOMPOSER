@@ -141,6 +141,7 @@ export function openSong(song, { stems = false } = {}) {
   const status = h('div', { class: 'small muted' });
   let lineEls = [];
   let unsub = null;
+  let closed = false;
 
   const buildLyrics = (lines) => {
     if (song.spec.instrumental) { mount(lyricsBox, h('span', { class: 'muted' }, 'Instrumental — no lyrics.')); lineEls = []; return; }
@@ -196,14 +197,14 @@ export function openSong(song, { stems = false } = {}) {
       lyricsBox,
       status,
       mixerBox)),
-  { label: songTitle(song), onClose: () => { unsub && unsub(); player.setMode('mix'); player.resetStemGains(); } });
+  { label: songTitle(song), onClose: () => { closed = true; unsub && unsub(); player.setMode('mix'); player.resetStemGains(); } });
 
   status.textContent = 'Preparing the audio…';
   renderSong(song, { onProgress: (v) => { status.textContent = `Preparing the audio… ${Math.round(v * 100)}%`; } }).then((r) => {
     status.textContent = '';
     buildLyrics(r.lyricLines);
     buildMixer(r);
-    if (stems) player.play(song, { stems: true });
+    if (stems && !closed) player.play(song, { stems: true });
   }).catch((e) => { status.textContent = 'Could not make the audio: ' + (e.message || e); });
 
   let lastOn = null;

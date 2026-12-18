@@ -56,7 +56,7 @@ function aiGuide() {
     h('ol', { class: 'help-steps' },
       h('li', {},
         h('b', {}, 'Get the code and create a virtual environment. '), 'Run every command from the folder that contains ', code('server/'), '.',
-        pre('git clone https://github.com/th-kamran/zecomposer.git\ncd zecomposer', 'Download commands'),
+        pre('git clone https://github.com/th-kamran/zemu.git\ncd zemu', 'Download commands'),
         h('div', { class: 'small muted' }, 'macOS / Linux'),
         pre('python3.11 -m venv .venv\nsource .venv/bin/activate', 'macOS and Linux commands'),
         h('div', { class: 'small muted' }, 'Windows (PowerShell)'),

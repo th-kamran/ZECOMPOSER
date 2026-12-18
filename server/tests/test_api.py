@@ -740,3 +740,11 @@ def test_malformed_multipart(make_client):
     r = c.post("/api/separate", content=b"garbage without boundary lines",
                headers={"content-type": "multipart/form-data; boundary=abc"})
     assert r.status_code == 400
+
+
+def test_huge_part_header_rejected(make_client, tmp_path):
+    c = make_client(fakes())
+    body, ctype = _multipart_body(WAV, filename="a" * 20000 + ".wav")
+    r = c.post("/api/separate", content=body, headers={"content-type": ctype})
+    assert r.status_code == 400
+    assert not any(p.name.startswith("job-") for p in (tmp_path / "out").iterdir())
