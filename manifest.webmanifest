@@ -1,0 +1,10 @@
+{
+  "name": "ZECOMPOSER",
+  "short_name": "ZECOMPOSER",
+  "description": "Free AI music studio in your browser",
+  "start_url": "./#/create",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#091741",
+  "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

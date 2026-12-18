@@ -103,7 +103,7 @@ takes much longer than later ones.
 ### 5. Connect the app
 
 In ZECOMPOSER open **Settings → Local AI server URL**, enter
-`http://127.0.0.1:8765` and press connect. Available features light up.
+`http://127.0.0.1:8765` and press **Test connection**. Available features light up.
 
 If the app is opened from a site other than the defaults below, add its origin
 to `ZECOMPOSER_ORIGINS`. Chrome may ask to allow the site to access devices on
