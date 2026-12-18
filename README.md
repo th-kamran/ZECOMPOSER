@@ -102,6 +102,8 @@ vendor/                      lamejs (LGPL-3.0)
 
 ## Tests
 
+GitHub Actions runs the unit and server tests on every push and pull request (`.github/workflows/test.yml`).
+
 ```bash
 npm install                      # puppeteer for the browser tests (dev only)
 npm test                         # unit tests: exports and hardening
