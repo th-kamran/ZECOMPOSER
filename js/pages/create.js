@@ -275,7 +275,7 @@ export function render(root, args, state) {
 
   drawPanel();
   mount(root,
-    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Studio'), h('h2', {}, 'Create a ', h('span', { class: 'em' }, 'song')), h('p', { class: 'muted' }, 'Full songs with vocals or instrumentals, made in your browser.'))),
+    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Studio'), h('h1', {}, 'Create a ', h('span', { class: 'em' }, 'song')), h('p', { class: 'muted' }, 'Full songs with vocals or instrumentals, made in your browser.'))),
     h('div', { class: 'studio' },
       h('section', { class: 'panel', 'aria-label': 'Song settings' }, h('div', { class: 'stack' }, h('div', { class: 'row spread' }, h('h2', {}, 'New song'), modeSeg), panelBody, createBtn)),
       h('section', { 'aria-label': 'Your songs' },

@@ -49,9 +49,9 @@ export function render(root) {
       onClick: () => navigate('#/create', { prefill: { mode: 'custom', genre: key } }),
     },
     canvas,
-    h('div', { class: 'label' },
-      h('h3', {}, g.name),
-      h('p', {}, `${g.tags} · ${g.bpm[0]}–${g.bpm[1]} BPM`)));
+    h('span', { class: 'label' },
+      h('span', { class: 'gc-name' }, g.name),
+      h('span', { class: 'gc-sub' }, `${g.tags} · ${g.bpm[0]}–${g.bpm[1]} BPM`)));
   });
 
   let io = null;
@@ -80,16 +80,16 @@ export function render(root) {
 
   mount(root,
     h('div', { class: 'page-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Discover'), h('h2', {}, 'Find your ', h('span', { class: 'em' }, 'sound')),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Discover'), h('h1', {}, 'Find your ', h('span', { class: 'em' }, 'sound')),
         h('p', { class: 'muted' }, 'Pick a genre, a mood or an idea and the studio opens with it filled in.'))),
     h('section', { class: 'explore-section', 'aria-labelledby': 'ex-genres' },
-      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, `${Object.keys(GENRES).length} genres`), h('h3', { id: 'ex-genres' }, 'Start from a genre')),
+      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, `${Object.keys(GENRES).length} genres`), h('h2', { id: 'ex-genres' }, 'Start from a genre')),
       h('div', { class: 'grid cols-4 genre-grid' }, genreCards)),
     h('section', { class: 'explore-section', 'aria-labelledby': 'ex-moods' },
-      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, 'Moods'), h('h3', { id: 'ex-moods' }, 'Or start from a feeling')),
+      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, 'Moods'), h('h2', { id: 'ex-moods' }, 'Or start from a feeling')),
       h('div', { class: 'card' }, moodChips)),
     h('section', { class: 'explore-section', 'aria-labelledby': 'ex-ideas' },
-      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, 'Prompt ideas'), h('h3', { id: 'ex-ideas' }, 'Try one of these')),
+      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, 'Prompt ideas'), h('h2', { id: 'ex-ideas' }, 'Try one of these')),
       ideas));
 
   return () => {

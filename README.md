@@ -109,6 +109,7 @@ npm install                      # puppeteer for the browser tests (dev only)
 npm test                         # unit tests: exports and hardening
 npm run test:render              # renders songs in headless Chrome and checks the audio
 npm run test:ui                  # end to end: create, play, every download, share links, all pages
+npm run test:a11y                # accessibility and phone layout: axe-core, tap targets, keyboard, at 360/768/1280 px
 python -m pytest server/tests    # local AI server (pip install -r server/requirements.txt pytest)
 ```
 

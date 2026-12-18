@@ -12,8 +12,10 @@ export const ENGINES = {
   wild: { name: 'ZE-1 Wild', note: 'Experimental twists' },
 };
 
-const INTENSITY = { intro: 'low', verse: 'mid', prechorus: 'mid', chorus: 'high', bridge: 'low', break: 'low', drop: 'high', outro: 'low' };
-const LABEL = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
+// 'solo' is an instrumental solo in a vocal song: the lead instrument plays
+// the chorus motif over the chorus chords. Lyrics never make one.
+const INTENSITY = { intro: 'low', verse: 'mid', prechorus: 'mid', chorus: 'high', bridge: 'low', break: 'low', drop: 'high', outro: 'low', solo: 'mid' };
+const LABEL = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro', solo: 'Solo' };
 for (const table of [ENGINES, INTENSITY, LABEL]) Object.setPrototypeOf(table, null);
 
 // A number from a spec field: numbers and numeric strings only, so odd values
@@ -70,28 +72,41 @@ export function normalizeSpec(input) {
 // Longest song the engine will make. A share link or pasted lyrics can hold
 // thousands of short lines (or hundreds of [Intro] tags); without a cap that
 // is an hours-long song that no browser can render. Sections past the cap are
-// dropped (the outro is kept); the last section that fits keeps only the lyric
-// lines that fit.
+// dropped, but the outro (sung or not) is kept and ends the song: what goes is
+// whatever comes just before it (chorus repeats, extensions, late sections).
+// The last section that fits keeps only the lyric lines that fit.
 export const MAX_SONG_SECONDS = 600;
 const lineBars = (l) => (lineSyllables(l).length > 13 ? 4 : 2);
+
+// The first lines of a sung section that fit in `room` bars (whole 4-bar
+// blocks), or null when not even one line fits.
+function firstLinesIn(p, room) {
+  room = Math.floor(room / 4) * 4;
+  if (room < 4) return null;
+  const lines = []; let bars = 0;
+  for (const l of p.lines) { const b = lineBars(l); if (bars + b > room) break; lines.push(l); bars += b; }
+  return lines.length ? { ...p, lines, bars: Math.max(4, Math.ceil(bars / 4) * 4) } : null;
+}
 
 function capPlan(plan, bpm) {
   const maxBars = Math.max(16, Math.floor(MAX_SONG_SECONDS / ((4 * 60) / bpm)));
   if (plan.reduce((a, p) => a + p.bars, 0) <= maxBars) return plan;
   const last = plan[plan.length - 1];
-  const outro = last && last.type === 'outro' && !last.lines.length ? last : null;
+  let outro = last && last.type === 'outro' ? last : null;
+  // A sung outro too long for the cap keeps its first lines, leaving room
+  // for the song before it.
+  if (outro && outro.lines.length && outro.bars > maxBars - 8) outro = firstLinesIn(outro, maxBars - 8);
   let budget = maxBars - (outro ? outro.bars : 0);
   const out = [];
-  for (const p of outro ? plan.slice(0, -1) : plan) {
+  for (const p of last && last.type === 'outro' ? plan.slice(0, -1) : plan) {
     if (p.bars <= budget) { out.push(p); budget -= p.bars; continue; }
-    const room = Math.floor(budget / 4) * 4;
-    if (p.lines.length && room >= 4) {
-      const lines = []; let bars = 0;
-      for (const l of p.lines) { const b = lineBars(l); if (bars + b > room) break; lines.push(l); bars += b; }
-      if (lines.length) out.push({ ...p, lines, bars: Math.max(4, Math.ceil(bars / 4) * 4) });
-    }
+    const part = p.lines.length ? firstLinesIn(p, budget) : null;
+    if (part) out.push(part);
     break;
   }
+  // A break whose chorus was cut would lead into nothing: the outro follows
+  // the last sung or full section instead.
+  while (out.length > 1 && out.at(-1).type === 'break' && !out.at(-1).lines.length) out.pop();
   if (outro) out.push(outro);
   out.capped = true;
   return out;
@@ -301,6 +316,9 @@ function fitVocal(parsed, ft) {
   const firstChorus = body.findIndex((p) => p.type === 'chorus');
   const seqs = [[body, 0]];
   if (firstChorus > 0) seqs.push([body.slice(firstChorus), 2]);
+  // The lyrics' own sung outro: a song long enough to repeat the chorus
+  // sings it rather than leaving it out for one more repeat.
+  const hasSungOutro = body.at(-1)?.type === 'outro';
   let best = null;
   for (const [seq, seqPen] of seqs) {
     for (let k = 1; k <= seq.length; k++) {
@@ -309,6 +327,7 @@ function fitVocal(parsed, ft) {
       for (const halve of canHalve ? [false, true] : [false]) {
         const items = prefix.map((p) => ({
           type: p.type,
+          tag: p.tag,
           lines: halve && p.type === 'verse' && p.lines.length >= 4 ? p.lines.slice(0, Math.ceil(p.lines.length / 2)) : p.lines,
         }));
         const barsOf = items.map((it) => sectionBars(it.lines));
@@ -340,7 +359,8 @@ function fitVocal(parsed, ft) {
               const sung = r || items.some((it) => it.type === 'chorus');
               const pen = seqPen + (halve ? 1.5 : 0) + (t ? 1 + 0.4 * t : 0) + r * 1.0 + (solo ? 1 : 0)
                 + (endType === 'chorus' ? 0 : 1.5) + (hasChorus && !sung ? 2 : 0)
-                + (sungIntro && core.length === 1 ? 3 : 0); // not just the lyrics' intro
+                + (sungIntro && core.length === 1 ? 3 : 0) // not just the lyrics' intro
+                + (hasSungOutro && !sungOutro && r ? 3 : 0);
               const fit = frame(ft, bodyBars, pen, { sungIntro, sungOutro });
               if (!best || fit.cost < best.fit.cost) best = { fit, items, t, r, solo, repItem, sungOutro };
             }
@@ -352,18 +372,27 @@ function fitVocal(parsed, ft) {
   const { items, t, r, solo, repItem, sungOutro } = best;
   const out = items.map((it, i) => {
     const lines = i === items.length - 1 && t ? it.lines.slice(0, it.lines.length - t) : it.lines;
-    return { type: it.type, bars: sectionBars(lines), lines, fromLyrics: true };
+    return { type: it.type, bars: sectionBars(lines), lines, fromLyrics: true, ...(it.tag ? { tag: it.tag } : {}) };
   });
   const tail = sungOutro ? out.pop() : null;
-  const soloItem = solo && { type: solo === 8 ? 'verse' : 'break', bars: solo, lines: [] };
-  if (soloItem && !r) out.splice(out.length - 1, 0, soloItem);
+  // The solo is its own section ('solo': the lead plays the chorus motif over
+  // the chorus chords). Between two choruses it is 4 or 8 bars. Before the
+  // first chorus repeat it takes the place of that repeat's 4-bar break, so a
+  // 4-bar solo and the break become one 8-bar solo (never 8 bars of break),
+  // and an 8-bar solo still leads into the chorus through the break. The bar
+  // counts are the ones the fit above was scored with.
+  const brk = () => ({ type: 'break', bars: 4, lines: [] });
+  if (solo && !r) out.splice(out.length - 1, 0, { type: 'solo', bars: solo, lines: [] });
   for (let i = 0; i < r; i++) {
-    out.push(...(i === 0 && soloItem ? [soloItem, { type: 'break', bars: 4, lines: [] }] : [{ type: 'break', bars: 4, lines: [] }]), { ...repItem });
+    if (i === 0 && solo) out.push({ type: 'solo', bars: 8, lines: [] }, ...(solo === 8 ? [brk()] : []));
+    else out.push(brk());
+    out.push({ ...repItem });
   }
   return { fit: best.fit, body: out, tail };
 }
 
 const TAG_NAME = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
+Object.setPrototypeOf(TAG_NAME, null);
 
 // Lyrics written for a requested duration: write enough sections, then keep
 // exactly the sections and lines that the song will sing, so the lyrics the
@@ -380,6 +409,17 @@ function writeFittedLyrics(s) {
   return { title: w.title, text: sungText(fitVocal(parseLyrics(w.text), ft)) };
 }
 
+// The tag line written back for a section: the lyrics' own tag ("[Hook]",
+// "(Refrain)", "Verse 2:") when it reads back as the same section type, with
+// the number of a "Verse N" tag renumbered so the kept verses count 1, 2, 3;
+// a standard tag for untagged blocks.
+function tagLine(p, verseNo) {
+  let t = p.tag;
+  if (t && p.type === 'verse' && /verse/i.test(t) && (t.match(/\d+/g) || []).length === 1) t = t.replace(/\d+/, String(verseNo));
+  if (t && parseLyrics(`${t}\nx`)[0]?.type === p.type) return t;
+  return `[${p.type === 'verse' ? `Verse ${verseNo}` : TAG_NAME[p.type] || 'Verse'}]`;
+}
+
 // The sections of a fitted vocal song that come from the lyrics, written
 // back as tagged lyrics.
 function sungText({ body, tail }) {
@@ -387,8 +427,7 @@ function sungText({ body, tail }) {
   let verse = 0;
   for (const p of tail ? [...body, tail] : body) {
     if (!p.fromLyrics) continue;
-    const name = p.type === 'verse' ? `Verse ${++verse}` : TAG_NAME[p.type] || 'Verse';
-    out.push(`[${name}]`, ...p.lines, '');
+    out.push(tagLine(p, p.type === 'verse' ? ++verse : verse), ...p.lines, '');
   }
   return out.join('\n').trim();
 }
@@ -453,7 +492,7 @@ export function compose(inputSpec) {
   const keyChangeAt = (engine === 'wild' || (engine === 'studio' && rng.chance(0.3)))
     ? plan.map((p, i) => (p.type === 'chorus' ? i : -1)).filter((i) => i >= 0).pop() : -1;
   plan.forEach((p, i) => {
-    const prog = pickProg(p.type === 'intro' ? 'verse' : p.type === 'outro' ? 'chorus' : p.type);
+    const prog = pickProg(p.type === 'intro' ? 'verse' : p.type === 'outro' || p.type === 'solo' ? 'chorus' : p.type);
     const shift = keyChangeAt > 0 && i >= keyChangeAt && plan.filter((q) => q.type === 'chorus').length > 1 ? 2 : 0;
     const chords = [];
     for (let b = 0; b < p.bars; b++) {
@@ -475,6 +514,14 @@ export function compose(inputSpec) {
     });
   }
   const chordAtBeat = (beat) => barInfo[Math.min(barInfo.length - 1, Math.max(0, Math.floor(beat / beatsPerBar)))];
+  // The chords (scale degrees, one per bar) under `bars` bars from `beat`:
+  // a phrase is reused as it is only where this is the same.
+  const chordKeyAt = (beat, bars) => {
+    const b0 = Math.floor(beat / beatsPerBar);
+    let k = '';
+    for (let b = 0; b < bars; b++) k += chordAtBeat((b0 + b) * beatsPerBar).deg + ',';
+    return k;
+  };
 
   const tracks = {};
   const track = (id, stem, inst, opts = {}) => (tracks[id] ||= { id, stem, inst, notes: [], gain: opts.gain ?? 1, pan: opts.pan ?? 0, ...(opts.harmony ? { harmony: true } : {}) });
@@ -824,25 +871,23 @@ export function compose(inputSpec) {
         if (!syl.length) { beat += bars * 4; return; }
         const key = `${s.type}|${li}|${text}|${s.shift}`;
         const endTonic = li === s.lines.length - 1;
-        let mel = memo.get(`${key}|${endTonic}`);
+        // A repeat of a line sings the same melody when the chords under it
+        // are the same, so a chorus stays recognisable. Where they differ
+        // (other lines before it in the section, a solo or extension moving
+        // it), the melody is made again for those chords from the same seed:
+        // same rhythm and contour, with long and strong-beat notes on tones
+        // of the chord under them. The harmony follows the lead.
+        const melKey = `${key}|${endTonic}|${chordKeyAt(beat, bars)}`;
+        let mel = memo.get(melKey);
         if (!mel) {
           const r = new Rng(hashString(`${spec.seed}:${key}`));
           const { onsets, durs } = rhythmFor(r, syl.length, bars);
           const pitches = pitchLine(r, onsets, durs, beat, range, { up: isChorus ? 1.3 : s.type === 'bridge' ? 0.6 : 0, endTonic, keyShift: s.shift });
-          mel = { onsets, durs, pitches, harms: new Map() };
-          memo.set(`${key}|${endTonic}`, mel);
+          mel = { onsets, durs, pitches, harm: null };
+          memo.set(melKey, mel);
         }
-        // A repeat of a line reuses its melody, but the chords under it can
-        // differ (other lines before it in the section), so the harmony is
-        // cached per chord sequence under the line.
         let harm = null;
-        if (isChorus) {
-          const b0 = Math.floor(beat / beatsPerBar);
-          let chordKey = '';
-          for (let b = 0; b < bars; b++) chordKey += chordAtBeat((b0 + b) * beatsPerBar).deg + ',';
-          harm = mel.harms.get(chordKey);
-          if (!harm) mel.harms.set(chordKey, (harm = harmonize(mel, beat, range, s.shift)));
-        }
+        if (isChorus) harm = mel.harm ||= harmonize(mel, beat, range, s.shift);
         lyricLines.push({ t: beat, d: bars * 4, text, section: s.label });
         if (harm && !ht) ht = track('vocalHarmony', 'vocals', 'voice', { gain: 0.5, pan: 0.22, harmony: true });
         mel.onsets.forEach((o, i) => {
@@ -858,36 +903,78 @@ export function compose(inputSpec) {
     }
   }
 
-  // ---- Lead melody (instrumental hooks) ----
+  // ---- Lead melody (instrumental hooks and the solo) ----
   const lr = rng.fork('lead');
   const leadInst = g.lead;
   const lt = track('lead', 'melody', leadInst, { pan: 0.05, gain: 0.85 });
+  const leadRange = melodyRange(null);
+  // Strong-beat, long and closing notes of a phrase moved to the nearest
+  // tone of the chord under them (the tonic for a closing `endTonic` note).
+  const onChords = (pitches, onsets, durs, beat0, keyShift, endTonic) => {
+    const pool = scaleNotes(spec.scale, spec.key + keyShift, leadRange[0], leadRange[1], !!g.pentatonic);
+    return pitches.map((m, i) => {
+      const isLast = i === pitches.length - 1;
+      const strong = Math.abs(onsets[i] % 1) < 0.01 && Math.round(onsets[i]) % 2 === 0;
+      if (!(strong || isLast || durs[i] >= 1)) return m;
+      const targets = isLast && endTonic ? [spec.key + keyShift] : chordAtBeat(beat0 + onsets[i]).tones;
+      let best = m, bd = 99;
+      for (const c of pool) {
+        if (!targets.some((t) => ((c - t) % 12 + 12) % 12 === 0)) continue;
+        if (Math.abs(c - m) < bd) { bd = Math.abs(c - m); best = c; }
+      }
+      return best;
+    });
+  };
+  // First take of each motif (its seed, rhythm and pitches), and each motif
+  // as played over a given chord sequence: a motif heard again over other
+  // chords (a drop after a chorus, a break after the intro) keeps its rhythm
+  // and contour but lands its strong notes on the chords under it.
   const motifs = {};
+  const takes = new Map();
   for (const s of sections) {
     const vocalHere = !spec.instrumental && s.lines.length;
     if (vocalHere) continue;
     if (s.type === 'outro' && !spec.instrumental) continue;
     if (s.intensity === 'low' && spec.instrumental && s.type !== 'bridge' && !g.sparse && s.type !== 'intro') continue;
-    const type = ['drop', 'chorus'].includes(s.type) ? 'A' : s.type === 'verse' ? 'B' : 'C';
-    if (!spec.instrumental && s.type === 'intro') { /* vocal songs: intro hook */ }
+    const type = ['drop', 'chorus', 'solo'].includes(s.type) ? 'A' : s.type === 'verse' ? 'B' : 'C';
     for (let b = 0; b < s.bars; b += 2) {
       const beat0 = s.startBeat + b * 4;
       const phraseIdx = (b / 2) % 4;
       const mkey = `${type}|${phraseIdx}|${s.shift}`;
-      let mot = motifs[mkey];
-      if (!mot) {
+      const make = (r, intensity) => {
         const base = motifs[`${type}|0|${s.shift}`];
-        const r = lr.fork(mkey);
-        const density = s.intensity === 'high' ? r.int(6, 10) : s.intensity === 'low' ? r.int(3, 5) : r.int(5, 8);
-        // phrases 0 and 2 share a rhythm (call), 1 and 3 answer
-        const rh = phraseIdx === 2 && base ? { onsets: base.onsets, durs: base.durs } : rhythmFor(r, density, 2);
-        const pitches = phraseIdx === 2 && base
-          ? base.pitches.map((m) => m + (r.chance(0.5) ? 0 : 2))
-          : pitchLine(r, rh.onsets, rh.durs, beat0, melodyRange(null), { up: type === 'A' ? 1 : 0, endTonic: phraseIdx === 3, keyShift: s.shift });
-        mot = motifs[mkey] = { ...rh, pitches };
+        const density = intensity === 'high' ? r.int(6, 10) : intensity === 'low' ? r.int(3, 5) : r.int(5, 8);
+        // Phrases 0 and 2 share a rhythm (call), 1 and 3 answer. Phrase 2
+        // varies phrase 0's notes by a scale step here and there (staying
+        // in the key) over its own chords.
+        if (phraseIdx === 2 && base) {
+          const pool = scaleNotes(spec.scale, spec.key + s.shift, leadRange[0], leadRange[1], !!g.pentatonic);
+          const moved = base.pitches.map((m) => {
+            const up = !r.chance(0.5);
+            const i = pool.indexOf(m);
+            return up && i >= 0 && i + 1 < pool.length ? pool[i + 1] : m;
+          });
+          return { onsets: base.onsets, durs: base.durs, pitches: onChords(moved, base.onsets, base.durs, beat0, s.shift, false) };
+        }
+        const rh = rhythmFor(r, density, 2);
+        return { ...rh, pitches: pitchLine(r, rh.onsets, rh.durs, beat0, leadRange, { up: type === 'A' ? 1 : 0, endTonic: phraseIdx === 3, keyShift: s.shift }) };
+      };
+      const tkey = `${mkey}|${chordKeyAt(beat0, 2)}`;
+      let mot = takes.get(tkey);
+      if (!mot) {
+        const first = motifs[mkey];
+        if (!first) {
+          const r = lr.fork(mkey);
+          mot = motifs[mkey] = { seed: r.s, intensity: s.intensity, ...make(r, s.intensity) };
+        } else {
+          mot = make(new Rng(first.seed), first.intensity);
+        }
+        takes.set(tkey, mot);
       }
       if (b + 2 > s.bars && s.bars % 2) break;
-      mot.onsets.forEach((o, i) => lt.notes.push({ t: beat0 + o, d: mot.durs[i], m: mot.pitches[i], v: 0.8 * hum(lr) }));
+      // The solo sits a little in front of the band.
+      const vel = s.type === 'solo' ? 0.9 : 0.8;
+      mot.onsets.forEach((o, i) => lt.notes.push({ t: beat0 + o, d: mot.durs[i], m: mot.pitches[i], v: vel * hum(lr) }));
     }
   }
 

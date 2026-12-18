@@ -44,14 +44,17 @@ export function songRow(song, { list, onRemove } = {}) {
   const row = h('article', { class: 'song', dataset: { id: song.id } },
     h('div', { class: 'art' }, coverCanvas(song, 152), playBtn),
     h('div', { class: 'meta' },
-      h('div', { class: 'title', tabindex: '0', role: 'button', onClick: () => openSong(song), onKeydown: (e) => { if (e.key === 'Enter') openSong(song); } }, songTitle(song)),
+      h('div', { class: 'title', tabindex: '0', role: 'button', onClick: () => openSong(song), onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSong(song); } } }, songTitle(song)),
       h('div', { class: 'sub' }, songSubtitle(song)),
       h('div', { class: 'tags' }, songTags(song).map((t) => h('span', { class: t.color ? 'tag c' : 'tag', style: t.color ? { '--c': t.color } : null }, t.text))),
       progress),
     h('div', { class: 'actions' },
       iconBtn('heart', song.favorite ? 'Remove from favourites' : 'Add to favourites', async (e) => {
         song.favorite = !song.favorite;
-        e.currentTarget.style.color = song.favorite ? 'var(--accent)' : '';
+        const b = e.currentTarget;
+        b.style.color = song.favorite ? 'var(--accent)' : '';
+        const label = song.favorite ? 'Remove from favourites' : 'Add to favourites';
+        b.setAttribute('aria-label', label); b.title = label;
         try { await saveSong(song); } catch (err) { toast(err.message, 'error'); }
       }),
       iconBtn('download', 'Download', (e) => downloadMenu(e.currentTarget, song)),
@@ -172,8 +175,8 @@ export function openSong(song, { stems = false } = {}) {
     const colors = { drums: '#E8441E', bass: '#7C3AED', harmony: '#0A84FF', melody: '#16A34A', vocals: '#DB2777' };
     const list = Object.keys(r.stems).map((k) => {
       const range = h('input', { type: 'range', min: '0', max: '1.5', step: '0.01', value: String(player.getStemGain(k)), 'aria-label': `${STEM_LABELS[k]} volume`, onInput: apply });
-      const m = h('button', { class: 'toggle m', type: 'button', 'aria-pressed': 'false', title: 'Mute', onClick: () => { mute.has(k) ? mute.delete(k) : mute.add(k); m.setAttribute('aria-pressed', mute.has(k)); apply(); } }, 'M');
-      const s = h('button', { class: 'toggle s', type: 'button', 'aria-pressed': 'false', title: 'Solo', onClick: () => { solo.has(k) ? solo.delete(k) : solo.add(k); s.setAttribute('aria-pressed', solo.has(k)); apply(); } }, 'S');
+      const m = h('button', { class: 'toggle m', type: 'button', 'aria-pressed': 'false', title: 'Mute', 'aria-label': `Mute ${STEM_LABELS[k]}`, onClick: () => { mute.has(k) ? mute.delete(k) : mute.add(k); m.setAttribute('aria-pressed', mute.has(k)); apply(); } }, 'M');
+      const s = h('button', { class: 'toggle s', type: 'button', 'aria-pressed': 'false', title: 'Solo', 'aria-label': `Solo ${STEM_LABELS[k]}`, onClick: () => { solo.has(k) ? solo.delete(k) : solo.add(k); s.setAttribute('aria-pressed', solo.has(k)); apply(); } }, 'S');
       rows[k] = { range };
       return h('div', { class: 'strip' }, h('div', { class: 'name', style: { '--c': colors[k] } }, h('i'), STEM_LABELS[k]), range, m, s);
     });
@@ -217,7 +220,7 @@ export function openSong(song, { stems = false } = {}) {
     const el = l ? lineEls.find((x) => x._t.t === l.t) : null;
     if (el !== lastOn) {
       lastOn && lastOn.classList.remove('on');
-      if (el) { el.classList.add('on'); const top = el.offsetTop - lyricsBox.clientHeight / 2; lyricsBox.scrollTo({ top, behavior: 'smooth' }); }
+      if (el) { el.classList.add('on'); const top = el.offsetTop - lyricsBox.clientHeight / 2; lyricsBox.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
       lastOn = el;
     }
   });

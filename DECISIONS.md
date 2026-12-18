@@ -40,3 +40,10 @@ Choices made while building ZECOMPOSER, and why. Each can be revisited.
 ## 9. Your own [Intro] and [Outro] stay where you put them (Dec 18)
 **Choice:** when a length is set, a sung intro is never doubled, and anything added to reach the length (a solo, chorus repeats, breaks, extend) goes before a sung outro. Remixes and covers keep only the lyric lines they sing.
 **Trade-off:** shared or saved songs whose lyrics had their own [Intro] or [Outro] plus a length now sound different. Other songs are unchanged.
+
+## 10. Melodies follow the chords, solos are real sections (Dec 18)
+**Choice:** a repeated vocal or lead line now fits the chords under each repeat, instrumental solos are their own section instead of eight bars of break, lead notes stay in the key, the 10-minute cap keeps a sung outro, and trimmed lyrics keep your own tag names like [Hook].
+**Trade-off:** many saved songs and share links, mostly instrumentals, now sound a little different. Same settings and seed still give the same song from here on.
+
+## 11. Accessibility and phones (Dec 18)
+**Choice:** every page has one h1, controls are at least 40 px on phones, links in text are underlined, menus open above dialogs, and reduced-motion settings are respected. `npm run test:a11y` checks every page at 360, 768 and 1280 px with axe-core.

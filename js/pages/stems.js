@@ -408,7 +408,7 @@ export function render(root, args) {
   drawOptions();
   drawIdle();
   mount(root,
-    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Split'), h('h2', {}, 'Stems & vocal ', h('span', { class: 'em' }, 'remover')),
+    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Split'), h('h1', {}, 'Stems & vocal ', h('span', { class: 'em' }, 'remover')),
       h('p', { class: 'muted' }, 'Split a song into vocals and instrumental, or vocals, drums, bass and the rest.'))),
     h('div', { class: 'studio' },
       h('section', { class: 'panel', 'aria-label': 'Stem settings' }, h('div', { class: 'stack' },

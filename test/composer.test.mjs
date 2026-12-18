@@ -305,3 +305,177 @@ test('compose never throws: odd bpm and other values are clamped or defaulted', 
   }
   for (const input of [undefined, null, 42, 'text', [], true]) assert.ok(compose(input).seconds > 0);
 });
+
+// Pitch classes of the chord the keys play at the start of `bar`.
+const keyTonesAt = (score, bar) => new Set(score.tracks.find((t) => t.id === 'keys').notes.filter((n) => n.t === bar * 4).map((n) => ((n.m % 12) + 12) % 12));
+
+test('lead vocal follows the chords under each repeat of a chorus line', () => {
+  // As in the harmony test: the last chorus line sits on other chords in the
+  // second chorus than in the first.
+  const lyrics = '[Chorus]\noh yeah\nwe sing tonight together\n\n[Verse]\nwalking down the road\nunder the light\n\n[Chorus]\nthis is a very long line with lots and lots of syllables inside\nwe sing tonight together';
+  let checked = 0, differ = 0;
+  for (const genre of ['pop', 'rock', 'folk', 'rnb', 'edm', 'trap']) {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const s = compose({ lyrics, seed, genre, bpm: 100, engine: 'lite' });
+      const lead = s.tracks.find((t) => t.id === 'vocal').notes;
+      const where = `${genre} seed ${seed}`;
+      for (const line of s.lyricLines) {
+        const notes = lead.filter((n) => n.t >= line.t && n.t < line.t + line.d);
+        // The line's last note may close on the home note instead.
+        for (const n of notes.slice(0, -1)) {
+          // The lead lands on a chord tone on beats 1 and 3 and on notes of a
+          // beat or longer.
+          if (!(n.d >= 1 || (Number.isInteger(n.t) && n.t % 2 === 0))) continue;
+          const tones = keyTonesAt(s, Math.floor(n.t / 4));
+          if (tones.size < 3) continue;
+          checked++;
+          assert.ok(tones.has(n.m % 12), `${where}: "${line.text}" note ${n.m} at beat ${n.t} is not in the chord ${[...tones]}`);
+        }
+      }
+      // The two takes of the repeated line keep the same rhythm.
+      const takes = s.lyricLines.filter((l) => l.text === 'we sing tonight together')
+        .map((l) => lead.filter((n) => n.t >= l.t && n.t < l.t + l.d).map((n) => [n.t - l.t, n.d, n.m]));
+      assert.equal(takes.length, 2);
+      assert.deepEqual(takes[1].map((x) => x.slice(0, 2)), takes[0].map((x) => x.slice(0, 2)), where);
+      if (takes[1].some((x, i) => x[2] !== takes[0][i][2])) differ++;
+    }
+  }
+  assert.ok(checked > 200, `${checked} notes checked`);
+  assert.ok(differ > 0, 'some repeats are re-fitted to their chords');
+});
+
+test('a chorus repeated over the same chords is sung the same way', () => {
+  const lyrics = '[Verse]\nwalking down the road\nunder the light\n\n[Chorus]\nsing it out loud tonight\nwe are never coming down\n\n[Verse]\nback again today\nnothing more to say\n\n[Chorus]\nsing it out loud tonight\nwe are never coming down';
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const s = compose({ lyrics, seed, genre: 'pop', bpm: 100, engine: 'lite' });
+    const lead = s.tracks.find((t) => t.id === 'vocal').notes;
+    const choruses = s.sections.filter((x) => x.type === 'chorus');
+    assert.equal(choruses.length, 2);
+    const notesOf = (c) => lead.filter((n) => n.t >= c.startBeat && n.t < c.startBeat + c.bars * 4).map((n) => [n.t - c.startBeat, n.d, n.m]);
+    assert.deepEqual(notesOf(choruses[1]), notesOf(choruses[0]), `seed ${seed}`);
+  }
+});
+
+test('instrumental lead: notes stay in the key, strong notes sit on the chord', () => {
+  const SC = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], harmonicMinor: [0, 2, 3, 5, 7, 8, 11], lydian: [0, 2, 4, 6, 7, 9, 11] };
+  let checked = 0;
+  for (const genre of ['pop', 'edm', 'ambient', 'rock', 'jazz', 'trap']) {
+    for (const engine of ['lite', 'studio', 'wild']) {
+      for (const seed of [1, 2, 3, 4]) {
+        const s = compose({ genre, engine, seed, instrumental: true });
+        const lead = s.tracks.find((t) => t.id === 'lead');
+        if (!lead) continue;
+        for (const n of lead.notes) {
+          const sec = s.sections.find((x) => n.t >= x.startBeat && n.t < x.startBeat + x.bars * 4);
+          const pc = (((n.m - s.spec.key - sec.shift) % 12) + 12) % 12;
+          assert.ok(SC[s.spec.scale].includes(pc), `${genre} ${engine} ${seed}: lead ${n.m} at ${n.t} is outside ${s.spec.scale}`);
+          const local = n.t - sec.startBeat;
+          // Strong beats of a two-bar phrase, other than its closing note.
+          if (!(Number.isInteger(local) && local % 8 !== 7 && local % 2 === 0)) continue;
+          const tones = keyTonesAt(s, Math.floor(n.t / 4));
+          if (tones.size < 3) continue;
+          checked++;
+          assert.ok(tones.has(n.m % 12), `${genre} ${engine} ${seed}: lead ${n.m} at beat ${n.t} (${sec.type}) is not in the chord ${[...tones]}`);
+        }
+      }
+    }
+  }
+  assert.ok(checked > 200, `${checked} notes checked`);
+});
+
+test('an instrumental solo is its own section, never 8 bars of break', () => {
+  const lyricSets = [
+    '[Verse]\nI walk alone\nunder the moon\n\n[Chorus]\nsing it out\nsing it loud',
+    '[Intro]\nhello there my friend\n\n[Verse]\nwalking down the line\nfeeling fine tonight\n\n[Hook]\nla la la la\nna na na na\n\n[Verse]\nback again today\nnothing more to say\n\n[Hook]\nla la la la\nna na na na\n\n[Outro]\ngoodbye my friend',
+  ];
+  let solos = 0;
+  for (const lyrics of lyricSets) {
+    for (const duration of [45, 60, 90, 120, 180, 240]) {
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        for (const extend of [0, 2]) {
+          const s = compose({ lyrics, duration, seed, extend, genre: ['pop', 'rock', 'edm'][seed % 3] });
+          const types = s.sections.map((x) => x.type);
+          const where = `${duration}s seed ${seed} extend ${extend}: ${types.join(' ')}`;
+          for (let i = 1; i < types.length; i++) assert.ok(!(types[i] === 'break' && types[i - 1] === 'break'), where);
+          // An instrumental section in a vocal song is a break, a solo, or the
+          // intro/outro; no empty verse stands in for a solo any more.
+          for (const x of s.sections) if (x.type === 'verse') assert.ok(s.lyricLines.some((l) => l.t >= x.startBeat && l.t < x.startBeat + x.bars * 4), where);
+          for (const x of s.sections.filter((q) => q.type === 'solo')) {
+            solos++;
+            assert.equal(x.label, 'Solo');
+            assert.ok([4, 8].includes(x.bars), where);
+            const end = x.startBeat + x.bars * 4;
+            assert.ok(!s.lyricLines.some((l) => l.t >= x.startBeat && l.t < end), 'nothing is sung in the solo');
+            const lead = s.tracks.find((t) => t.id === 'lead').notes.filter((n) => n.t >= x.startBeat && n.t < end);
+            assert.ok(lead.length >= x.bars, `the lead plays the solo (${lead.length} notes)`);
+            const next = s.sections[s.sections.indexOf(x) + 1];
+            assert.ok(['chorus', 'break'].includes(next.type), where);
+          }
+        }
+      }
+    }
+  }
+  assert.ok(solos > 10, `${solos} solos`);
+  // The MIDI file names the section.
+  const s = compose({ lyrics: lyricSets[0], duration: 90, seed: 68074, genre: 'lounge', mood: 'epic', engine: 'lite', voice: 'male' });
+  assert.ok(s.sections.some((x) => x.type === 'solo'), s.sections.map((x) => x.type).join(' '));
+  assert.ok(Buffer.from(scoreToMidi(s)).includes(Buffer.from('Solo')));
+});
+
+test('the 10-minute cap keeps a sung outro at the end', () => {
+  const lyrics = '[Verse]\nwalking down the line\nfeeling fine tonight\n\n[Chorus]\nla la la la\nna na na na\n\n[Outro]\ngoodbye my friend\nsee you again';
+  for (const instrumental of [false]) {
+    for (const bpm of [60, 70, 90]) {
+      const s = compose({ lyrics, instrumental, duration: 600, extend: 4, seed: 5, bpm });
+      const where = `${bpm} bpm: ${s.sections.map((x) => x.type).join(' ')}`;
+      assert.ok(s.seconds <= MAX_SONG_SECONDS, where);
+      assert.equal(s.capped, true, where);
+      assert.equal(s.sections.at(-1).type, 'outro', where);
+      assert.deepEqual(s.lyricLines.slice(-2).map((l) => l.text), ['goodbye my friend', 'see you again'], where);
+      assert.ok(s.lyricLines.at(-2).t >= s.sections.at(-1).startBeat, where);
+      assert.notEqual(s.sections.at(-2).type, 'break', `no break leads into the outro: ${where}`);
+    }
+  }
+  // Custom mode (no duration): far too many lines, then a sung outro.
+  const long = '[Verse]\n' + Array.from({ length: 400 }, (_, i) => `walking down the road number ${i}`).join('\n') + '\n\n[Outro]\ngoodbye my friend';
+  const u = compose({ lyrics: long, seed: 2, bpm: 120 });
+  assert.equal(u.capped, true);
+  assert.ok(u.seconds <= MAX_SONG_SECONDS);
+  assert.equal(u.lyricLines.at(-1).text, 'goodbye my friend');
+  // An outro that alone is too long keeps its first lines, after the rest.
+  const huge = '[Verse]\nhello there\n\n[Outro]\n' + Array.from({ length: 400 }, (_, i) => `fading out slowly number ${i}`).join('\n');
+  const h = compose({ lyrics: huge, seed: 2, bpm: 120 });
+  assert.ok(h.seconds <= MAX_SONG_SECONDS);
+  assert.equal(h.sections.at(-1).type, 'outro');
+  assert.equal(h.lyricLines[0].text, 'hello there');
+  assert.equal(h.lyricLines[1].text, 'fading out slowly number 0');
+});
+
+test('trimmed lyrics keep their own tag names', () => {
+  const lyrics = '[Intro]\nhello there my friend\n\n[Verse 1]\n' + Array.from({ length: 8 }, (_, i) => `walking down the road again and again ${i}`).join('\n')
+    + '\n\n[Hook]\nla la la la\nna na na na\n\n(Refrain)\noh oh oh oh\n\nVerse 2:\nback again today\nnothing more to say\n\n[Hook]\nla la la la\nna na na na\n\n[Outro]\ngoodbye my friend';
+  let trimmed = 0;
+  for (const duration of [30, 45, 60, 90]) {
+    for (const bpm of [60, 90, 140]) {
+      const spec = { lyrics, duration, bpm, seed: 1 };
+      const out = sungLyrics(spec);
+      if (out === lyrics) continue;
+      trimmed++;
+      const tags = out.split('\n').filter((l) => /^\[.*\]$|^\(.*\)$|:$/.test(l));
+      const where = `${duration}s ${bpm} bpm:\n${out}`;
+      for (const t of tags) assert.ok(['[Intro]', '[Verse 1]', '[Verse 2]', '[Hook]', '(Refrain)', 'Verse 1:', 'Verse 2:', '[Outro]'].includes(t), `${t} in ${where}`);
+      assert.ok(!out.includes('[Chorus]'), where);
+      if (out.includes('la la la la')) assert.ok(out.includes('[Hook]'), where);
+      assert.equal(sungLyrics({ ...spec, lyrics: out }), out, 'trimming again changes nothing');
+      const sung = compose({ ...spec, lyrics: out }).lyricLines.map((l) => l.text);
+      const written = out.split('\n').filter((l) => l && !tags.includes(l));
+      assert.deepEqual(sung.filter((l) => written.includes(l)).length, sung.length, where);
+      for (const l of written) assert.ok(sung.includes(l), `"${l}" is sung: ${where}`);
+    }
+  }
+  assert.ok(trimmed >= 6, `${trimmed} trimmed`);
+  // Untagged blocks still get standard tags; written lyrics are unchanged.
+  const plain = Array.from({ length: 10 }, (_, i) => `a long line of words that we sing ${i}`).join('\n') + '\n\nla la la\nna na na\n\nmore words here\n\nla la la\nna na na';
+  const t = sungLyrics({ lyrics: plain, duration: 20, bpm: 60, seed: 1 });
+  assert.match(t, /^\[(Verse 1|Chorus)\]/);
+});

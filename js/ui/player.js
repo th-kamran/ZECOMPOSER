@@ -224,7 +224,7 @@ function showBar() {
   const art = h('div');
   const title = h('div', { class: 't' });
   const sub = h('div', { class: 's' });
-  const now = h('div', { class: 'now', title: 'Open song', tabindex: '0', role: 'button', onClick: () => song && window.dispatchEvent(new CustomEvent('zc:open-song', { detail: song })), onKeydown: (e) => { if (e.key === 'Enter') now.click(); } }, art, h('div', { style: { minWidth: 0 } }, title, sub));
+  const now = h('div', { class: 'now', title: 'Open song', tabindex: '0', role: 'button', onClick: () => song && window.dispatchEvent(new CustomEvent('zc:open-song', { detail: song })), onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); now.click(); } } }, art, h('div', { style: { minWidth: 0 } }, title, sub));
   const playBtn = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Play', onClick: () => toggle() }, icon('play'));
   const back = iconBtn('extend', 'Back 10 seconds', () => seek(currentTime() - 10));
   back.firstChild.style.transform = 'scaleX(-1)';
@@ -242,6 +242,9 @@ function showBar() {
   bar = h('div', { class: 'player', role: 'region', 'aria-label': 'Player' }, now, ctl, seekEl, volEl);
   document.body.append(bar);
   document.body.style.setProperty('--player-h', bar.offsetHeight + 'px');
+  // The bar changes height when the screen turns or the layout breaks to two
+  // rows; keep the page's bottom padding in step so it never covers content.
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (!bar.hidden) document.body.style.setProperty('--player-h', bar.offsetHeight + 'px'); }).observe(bar);
   let lastId = null;
   onPlayer((st) => {
     if (!st.song) return;

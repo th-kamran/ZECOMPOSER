@@ -458,8 +458,8 @@ details.more > div { margin-top: 14px; }
 .genre-card { position: relative; overflow: hidden; min-height: 150px; display: flex; flex-direction: column; justify-content: end; color: #fff; cursor: pointer; border: 0; text-align: left; }
 .genre-card canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .genre-card .label { position: relative; z-index: 1; }
-.genre-card h3 { color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.35); }
-.genre-card p { margin: 4px 0 0; font-size: 13px; opacity: .92; text-shadow: 0 1px 8px rgba(0,0,0,.4); }
+.genre-card .gc-name { display: block; font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.35); }
+.genre-card .gc-sub { display: block; margin: 4px 0 0; font-size: 13px; opacity: .92; text-shadow: 0 1px 8px rgba(0,0,0,.4); }
 .genre-card:hover { transform: translateY(-2px); }
 .faq details { background: #fff; border-radius: var(--r); padding: 16px 20px; box-shadow: var(--shadow); }
 .faq details + details { margin-top: 10px; }
@@ -523,12 +523,12 @@ pre.code { background: var(--navy); color: #e6ecff; padding: 14px 16px; border-r
 /* explore */
 .explore-section { margin: 34px 0 0; }
 .explore-section:first-of-type { margin-top: 8px; }
-.explore-section .section-head h3 { font-size: 26px; margin-top: 4px; }
+.explore-section .section-head h2 { font-size: 26px; margin-top: 4px; }
 .genre-grid .genre-card { min-height: 168px; padding: 18px; font: inherit; transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .genre-grid .genre-card canvas { object-fit: cover; }
 .genre-grid .genre-card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(9, 23, 65, 0) 30%, rgba(9, 23, 65, 0.72) 100%); pointer-events: none; }
 .genre-grid .genre-card:hover, .genre-grid .genre-card:focus-visible { box-shadow: var(--shadow-lg); }
-.genre-grid .genre-card p { color: #fff; }
+.genre-grid .genre-card .gc-sub { color: #fff; }
 .idea-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .idea { width: 100%; height: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; gap: 6px 12px; align-items: start; text-align: left; cursor: pointer; background: #fff; border: 1px solid transparent; border-radius: var(--r); padding: 14px 16px; box-shadow: var(--shadow); transition: border 0.15s, transform 0.12s; }
 .idea:hover { border-color: var(--accent); transform: translateY(-1px); }
@@ -541,14 +541,14 @@ pre.code { background: var(--navy); color: #e6ecff; padding: 14px 16px; border-r
 .help-toc { margin: -6px 0 8px; }
 .help-toc .chip { color: var(--ink); text-decoration: none; }
 .help-section { margin: 34px 0 0; scroll-margin-top: 90px; }
-.help-section .section-head h3 { font-size: 26px; margin-top: 4px; }
+.help-section .section-head h2 { font-size: 26px; margin-top: 4px; }
 .help-table { padding: 6px 8px; overflow-x: auto; }
 .help-table table.features th[scope="row"] { font-size: 14px; text-transform: none; letter-spacing: -0.01em; color: var(--ink); font-family: var(--display); white-space: nowrap; width: 1%; padding-right: 20px; }
 .help-table table.features td { color: var(--ink-2); }
 .help-table table.features tr:last-child > * { border-bottom: 0; }
 .faq .help-ai-details { scroll-margin-top: 90px; }
 .faq details[open] summary { margin-bottom: 4px; }
-.help-ai h4 { font-family: var(--display); font-size: 16px; letter-spacing: -0.01em; margin: 20px 0 6px; }
+.help-ai h3 { font-family: var(--display); font-size: 16px; letter-spacing: -0.01em; margin: 20px 0 6px; }
 .help-ai ul, .help-ai ol { padding-left: 20px; color: var(--ink-2); }
 .help-ai li + li { margin-top: 6px; }
 .help-steps { margin: 8px 0 0; }
@@ -607,8 +607,8 @@ pre.code { background: var(--navy); color: #e6ecff; padding: 14px 16px; border-r
   .idea-list { grid-template-columns: 1fr; }
   .genre-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .genre-grid .genre-card { min-height: 130px; padding: 14px; }
-  .genre-grid .genre-card h3 { font-size: 17px; }
-  .genre-grid .genre-card p { font-size: 12px; }
+  .genre-grid .genre-card .gc-name { font-size: 17px; }
+  .genre-grid .genre-card .gc-sub { font-size: 12px; }
   .help-table table.features th[scope="row"] { white-space: normal; width: 34%; }
   .help-keys { grid-template-columns: 1fr; gap: 2px; }
   .help-keys dd { margin-bottom: 8px; }
@@ -684,3 +684,53 @@ a { color: var(--link); }
 .detail { grid-template-columns: 280px minmax(0, 1fr); }
 @media (max-width: 980px) { .detail { grid-template-columns: minmax(0, 1fr); } }
 .detail h2, .lyrics-view, .lyric-card .lyrics-edit { overflow-wrap: anywhere; }
+
+/* accessibility & mobile audit (test/a11y-audit.mjs) */
+/* Page titles are h1 for screen readers, sized like the old h2s. */
+.page-head h1 { font-size: clamp(28px, 4vw, 44px); }
+.empty h1, .empty h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 6px; }
+.set-card-head h2 { font-size: 20px; letter-spacing: -0.02em; }
+/* The skip link appears when it gets keyboard focus. */
+.sr-only:focus-visible { position: fixed; top: 12px; left: 12px; z-index: 120; width: auto; height: auto; clip: auto; overflow: visible; white-space: normal; padding: 10px 16px; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; }
+/* Links inside running text are underlined, not told apart by colour alone. */
+p a:not(.btn):not(.chip), li a:not(.btn):not(.chip), dd a:not(.btn), td a:not(.btn), .hint a, .footer a { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+/* Genre tags on light genre colours were below 4.5:1. */
+.tag.c { color: color-mix(in srgb, var(--c) 55%, black); }
+/* The switched-off AI fields used to fade their labels below 4.5:1; only the
+   controls fade now. */
+.set-dim { opacity: 1; }
+.set-dim .input, .set-dim .btn { opacity: 0.7; }
+/* Menu items showed focus only as a faint cream fill. */
+.menu button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.icon-btn { width: 40px; height: 40px; }
+/* Touch screens and phones: every control is at least 40px tall. */
+@media (pointer: coarse), (max-width: 720px) {
+  .brand { min-height: 40px; }
+  .nav-links a { display: inline-flex; align-items: center; min-height: 40px; }
+  .seg button { min-height: 40px; }
+  .chip { min-height: 40px; }
+  .btn-sm { min-height: 40px; }
+  .switch { min-height: 40px; }
+  .strip .toggle { min-width: 40px; min-height: 40px; }
+  .faq summary { padding: 8px 0; margin: -8px 0; }
+  .faq details[open] summary { margin-bottom: 4px; }
+  input[type="range"] { min-height: 28px; }
+  a.small:not(.btn), .footer a { display: inline-block; padding: 11px 0; margin: -11px 0; }
+  .menu button { min-height: 44px; }
+  .lib-select .input { min-height: 40px; }
+  .song .title { padding: 7px 0; margin: -7px 0; }
+}
+/* Narrow screens: the section links scroll sideways; a fade on the right shows there
+   is more. */
+@media (max-width: 1100px) {
+  .nav-links { padding-right: 20px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+}
+.chip { text-align: left; }
+.set-grow { flex: 1 1 0; min-width: 0; }
+.set-status > .status-dot { align-self: flex-start; margin-top: 0.45em; }
+/* Menus opened from inside a dialog (Download, More) showed behind its backdrop. */
+.menu { z-index: 95; }
+@media (max-width: 720px) {
+  .modal-back { padding: 10px; }
+  .modal { padding: 18px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+}

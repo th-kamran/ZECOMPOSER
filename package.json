@@ -4,14 +4,19 @@
   "private": true,
   "description": "ZECOMPOSER: a free music studio that runs in the browser",
   "type": "module",
-  "repository": { "type": "git", "url": "https://github.com/th-kamran/zemu.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/th-kamran/zemu.git"
+  },
   "scripts": {
     "start": "python3 -m http.server 8080",
     "test": "node --test test/*.test.mjs",
     "test:render": "node test/render-check.mjs",
-    "test:ui": "node test/ui-smoke.mjs"
+    "test:ui": "node test/ui-smoke.mjs",
+    "test:a11y": "node test/a11y-audit.mjs"
   },
   "devDependencies": {
-    "puppeteer": "^26.3.0"
+    "puppeteer": "^26.3.0",
+    "axe-core": "^4.14.1"
   }
 }

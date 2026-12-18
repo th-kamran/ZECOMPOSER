@@ -209,7 +209,7 @@ export function render(root) {
     if (!all.length) {
       countLine.textContent = '';
       mount(list, h('div', { class: 'empty' },
-        h('h3', {}, 'No songs yet'),
+        h('h2', {}, 'No songs yet'),
         h('p', {}, 'Songs you make are saved here, in this browser. You can also restore a backup.'),
         h('a', { class: 'btn btn-dark', href: '#/create', style: { marginTop: '8px' } }, icon('wand'), 'Create your first song')));
       moreWrap.hidden = true;
@@ -218,7 +218,7 @@ export function render(root) {
     if (!visible.length) {
       countLine.textContent = `No matches among ${plural(all.length, 'song')}`;
       mount(list, h('div', { class: 'empty' },
-        h('h3', {}, 'No songs match'),
+        h('h2', {}, 'No songs match'),
         h('p', {}, view.query.trim() ? `Nothing matches “${view.query.trim().slice(0, 80)}” with these filters.` : 'No songs match these filters.'),
         h('button', { class: 'btn btn-dark', type: 'button', style: { marginTop: '8px' }, onClick: clearFilters }, 'Clear search and filters')));
       moreWrap.hidden = true;
@@ -255,7 +255,7 @@ export function render(root) {
 
   mount(root,
     h('div', { class: 'page-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Your music'), h('h2', {}, 'Your ', h('span', { class: 'em' }, 'library')),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Your music'), h('h1', {}, 'Your ', h('span', { class: 'em' }, 'library')),
         h('p', { class: 'muted' }, 'Every song you make is saved in this browser. Nothing is uploaded.')),
       h('div', { class: 'row lib-actions' }, backupBtn, restoreBtn, clearBtn, fileIn)),
     warn,

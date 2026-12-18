@@ -86,7 +86,7 @@ export function render(root) {
   const groupLabel = (text, id) => h('span', { class: 'set-label', id }, text);
 
   const studioCard = h('section', { class: 'card set-card', 'aria-labelledby': 'set-studio-h' },
-    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('music')), h('div', {}, h('h3', { id: 'set-studio-h' }, 'Studio'), h('p', { class: 'muted small' }, 'Defaults for new songs and downloads.'))),
+    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('music')), h('div', {}, h('h2', { id: 'set-studio-h' }, 'Studio'), h('p', { class: 'muted small' }, 'Defaults for new songs and downloads.'))),
     h('div', { class: 'stack set-body' },
       field('Artist name', artistIn, 'Shown on cover art and certificates of creation. Up to 80 characters.'),
       h('div', { role: 'group', 'aria-labelledby': 'set-engine-l' }, groupLabel('Default engine', 'set-engine-l'), engineSeg, engineNote),
@@ -197,7 +197,7 @@ export function render(root) {
   }
 
   const aiCard = h('section', { class: 'card set-card', 'aria-labelledby': 'set-ai-h' },
-    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('mic')), h('div', {}, h('h3', { id: 'set-ai-h' }, 'Local AI server'), h('p', { class: 'muted small' }, 'Optional. Real AI vocals, stems, lyrics and sound effects from free models on your own computer.'))),
+    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('mic')), h('div', {}, h('h2', { id: 'set-ai-h' }, 'Local AI server'), h('p', { class: 'muted small' }, 'Optional. Real AI vocals, stems, lyrics and sound effects from free models on your own computer.'))),
     h('div', { class: 'stack set-body' },
       aiSwitch,
       // A form so Enter tests the connection and the token field sits in a form.
@@ -233,10 +233,10 @@ export function render(root) {
   }
   function drawPersist(persisted) {
     const supported = !!navigator.storage?.persist;
-    mount(persistState, h('span', { class: `status-dot ${persisted ? 'ok' : ''}` }),
+    mount(persistState, h('span', { class: `status-dot ${persisted ? 'ok' : ''}` }), h('span', { class: 'set-grow' },
       persisted ? 'Storage is persistent. Your browser will not clear your songs to free up space.'
         : supported ? 'Your browser may clear your songs if the device runs low on space.'
-          : 'This browser does not support persistent storage. Back up your library now and then.');
+          : 'This browser does not support persistent storage. Back up your library now and then.'));
     persistBtn.hidden = persisted || !supported;
   }
   async function persist() {
@@ -252,7 +252,7 @@ export function render(root) {
   }
 
   const storageCard = h('section', { class: 'card set-card', 'aria-labelledby': 'set-storage-h' },
-    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('library')), h('div', {}, h('h3', { id: 'set-storage-h' }, 'Storage'), h('p', { class: 'muted small' }, 'Your songs are saved in this browser only.'))),
+    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('library')), h('div', {}, h('h2', { id: 'set-storage-h' }, 'Storage'), h('p', { class: 'muted small' }, 'Your songs are saved in this browser only.'))),
     h('div', { class: 'stack set-body' }, storageInfo, persistState,
       h('div', { class: 'row' }, persistBtn, h('a', { class: 'btn btn-ghost', href: '#/library' }, 'Back up library'))));
 
@@ -278,12 +278,12 @@ export function render(root) {
     toast('Settings reset', 'ok');
   } }, 'Reset settings');
   const resetCard = h('section', { class: 'card set-card', 'aria-labelledby': 'set-reset-h' },
-    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('gear')), h('div', {}, h('h3', { id: 'set-reset-h' }, 'Reset'), h('p', { class: 'muted small' }, 'Go back to the default settings. Your songs stay in your library.'))),
+    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('gear')), h('div', {}, h('h2', { id: 'set-reset-h' }, 'Reset'), h('p', { class: 'muted small' }, 'Go back to the default settings. Your songs stay in your library.'))),
     h('div', { class: 'set-body' }, resetBtn));
 
   mount(root,
     h('div', { class: 'page-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Preferences'), h('h2', {}, 'Your ', h('span', { class: 'em' }, 'settings')),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Preferences'), h('h1', {}, 'Your ', h('span', { class: 'em' }, 'settings')),
         h('p', { class: 'muted' }, 'Saved in this browser as you change them.'))),
     h('div', { class: 'set-grid' },
       h('div', { class: 'set-col' }, studioCard, storageCard, resetCard),

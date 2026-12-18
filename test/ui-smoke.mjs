@@ -124,7 +124,7 @@ const shareLink = await page.evaluate(async () => {
 check(shareLink.includes('#/s/1'), 'share link encoded', `${shareLink.length} chars`);
 await page.goto(shareLink);
 await page.waitForSelector('.song');
-check(await page.$eval('.page-head h2', (e) => e.textContent.includes('song')), 'share link opens');
+check(await page.$eval('.page-head h1', (e) => e.textContent.includes('song')), 'share link opens');
 // A shared song can be ten minutes long: nothing renders until Play.
 await page.reload();
 await page.waitForSelector('.song');
@@ -135,8 +135,8 @@ await clickText('.page .btn', 'Play');
 await page.waitForSelector('.player button[aria-label="Pause"]', { timeout: 180000 });
 check(await page.evaluate(() => window.__renders === 1), 'shared song plays after Play');
 await page.goto(base + '/index.html#/s/1@@@bad');
-await page.waitForSelector('.empty h3');
-check(await page.$eval('.empty h3', (e) => /could not be opened/.test(e.textContent)), 'damaged share link handled');
+await page.waitForSelector('.empty h1');
+check(await page.$eval('.empty h1', (e) => /could not be opened/.test(e.textContent)), 'damaged share link handled');
 
 // Custom mode with own lyrics incl. markup that must stay text
 await page.goto(base + '/index.html#/create');

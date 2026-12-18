@@ -168,7 +168,7 @@ export function render(root, args) {
   drawSongs();
   drawPreview();
   mount(root,
-    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Share'), h('h2', {}, 'Lyric ', h('span', { class: 'em' }, 'video')),
+    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Share'), h('h1', {}, 'Lyric ', h('span', { class: 'em' }, 'video')),
       h('p', { class: 'muted' }, 'Turn a song into a video with moving lyrics and a spectrum, ready for Shorts, Reels or YouTube.'))),
     h('div', { class: 'studio' },
       h('section', { class: 'panel', 'aria-label': 'Video settings' }, h('div', { class: 'stack' },

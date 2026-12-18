@@ -155,7 +155,7 @@ export function render(root) {
       last = { ...out, genre, mood };
       drawResults();
       status.textContent = 'Two versions are ready.';
-      results.querySelector('.lyric-card textarea')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      results.querySelector('.lyric-card textarea')?.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     } catch (e) {
       if (alive) { status.textContent = ''; toast(e.message || String(e), 'error'); }
     } finally {
@@ -203,7 +203,7 @@ export function render(root) {
 
   drawResults();
   mount(root,
-    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Write'), h('h2', {}, 'Lyrics ', h('span', { class: 'em' }, 'generator')),
+    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Write'), h('h1', {}, 'Lyrics ', h('span', { class: 'em' }, 'generator')),
       h('p', { class: 'muted' }, 'Two sets of lyrics from a theme, with verses, chorus and bridge. Edit them, then turn them into a song.'))),
     h('div', { class: 'studio' },
       h('section', { class: 'panel', 'aria-label': 'Lyrics settings' }, h('div', { class: 'stack' },

@@ -233,7 +233,7 @@ export function render(root) {
   drawAi();
   drawResults();
   mount(root,
-    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Design'), h('h2', {}, 'Sound ', h('span', { class: 'em' }, 'effects')),
+    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Design'), h('h1', {}, 'Sound ', h('span', { class: 'em' }, 'effects')),
       h('p', { class: 'muted' }, 'Lasers, rain, footsteps, whooshes and more, made from a few words. Free to use in your videos and games.'))),
     h('div', { class: 'studio' },
       h('section', { class: 'panel', 'aria-label': 'Sound settings' }, h('div', { class: 'stack' },

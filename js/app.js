@@ -40,6 +40,13 @@ async function route() {
     const on = a.getAttribute('href') === `#/${name}`;
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
+  // On phones the section links scroll sideways: bring the current one into view.
+  const links = document.querySelector('.nav-links');
+  const current = links?.querySelector('[aria-current="page"]');
+  if (current && links.scrollWidth > links.clientWidth) {
+    const lr = links.getBoundingClientRect(), cr = current.getBoundingClientRect();
+    if (cr.left < lr.left || cr.right > lr.right - 24) links.scrollLeft += cr.left - lr.left - (lr.width - cr.width) / 2;
+  }
   document.title = `${(Object.hasOwn(TITLES, name) && TITLES[name]) || 'Page not found'} · ZECOMPOSER`;
   const page = h('div', { class: 'page' });
   mount(main, page);
@@ -54,11 +61,11 @@ async function route() {
       if (token !== routeToken) { if (typeof c === 'function') c(); return; }
       cleanup = c;
     } else {
-      mount(page, h('div', { class: 'empty' }, h('h3', {}, 'Page not found'), h('a', { href: '#/' }, 'Go home')));
+      mount(page, h('div', { class: 'empty' }, h('h1', {}, 'Page not found'), h('a', { href: '#/' }, 'Go home')));
     }
   } catch (e) {
     console.error(e);
-    mount(page, h('div', { class: 'empty' }, h('h3', {}, 'Something went wrong'), h('p', {}, e.message || String(e)), h('a', { href: '#/' }, 'Go home')));
+    mount(page, h('div', { class: 'empty' }, h('h1', {}, 'Something went wrong'), h('p', {}, e.message || String(e)), h('a', { href: '#/' }, 'Go home')));
   }
   if (state?.focus !== false) main.focus({ preventScroll: true });
 }
@@ -121,14 +128,14 @@ async function shared(root, args) {
   const data = args.join('/');
   let spec;
   try { spec = await decodeShare(data); }
-  catch (e) { mount(root, h('div', { class: 'empty' }, h('h3', {}, 'This link could not be opened'), h('p', {}, e.message), h('a', { class: 'btn btn-dark', href: '#/create' }, 'Make your own song'))); return null; }
+  catch (e) { mount(root, h('div', { class: 'empty' }, h('h1', {}, 'This link could not be opened'), h('p', {}, e.message), h('a', { class: 'btn btn-dark', href: '#/create' }, 'Make your own song'))); return null; }
   const song = makeSong(spec);
   const row = songRow(song, { list: () => [song] });
   const saveBtn = h('button', { class: 'btn btn-dark', type: 'button', onClick: async () => {
     try { await saveSong(song); toast('Saved to your library', 'ok'); saveBtn.disabled = true; } catch (e) { toast(e.message, 'error'); }
   } }, icon('plus'), 'Save to my library');
   mount(root,
-    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Shared with you'), h('h2', {}, 'Someone made you a ', h('span', { class: 'em' }, 'song')),
+    h('div', { class: 'page-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Shared with you'), h('h1', {}, 'Someone made you a ', h('span', { class: 'em' }, 'song')),
       h('p', { class: 'muted' }, 'This link holds the song settings. Your browser composes the audio, so nothing was uploaded.'))),
     h('div', { class: 'stack', style: { maxWidth: '760px' } }, row,
       h('div', { class: 'row' }, h('button', { class: 'btn btn-accent', type: 'button', onClick: () => player.play(song) }, icon('play'), 'Play'), saveBtn,

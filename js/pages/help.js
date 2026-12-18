@@ -43,7 +43,7 @@ function aiGuide() {
   return h('div', { class: 'help-ai' },
     p('The optional ZECOMPOSER AI server runs free, open models on your own computer: full songs with real sung vocals, song extension, Demucs stems, AI lyrics and AI sound effects. There are no accounts, API keys or cloud services. It only listens on your own machine (127.0.0.1) by default.'),
 
-    h('h4', {}, 'What you need'),
+    h('h3', {}, 'What you need'),
     h('ul', {},
       h('li', {}, 'Python 3.10 or 3.11 (newer versions may lack PyTorch builds) and ', code('git'), '.'),
       h('li', {}, h('b', {}, 'Songs (ACE-Step): '), 'an NVIDIA GPU with about 8 GB of video memory or more for practical speed. ', code('ACESTEP_CPU_OFFLOAD=1'), ' lowers memory use but is slower. A CPU works, but takes many minutes per song.'),
@@ -52,7 +52,7 @@ function aiGuide() {
       h('li', {}, h('b', {}, 'Lyrics (Ollama with llama3.2): '), 'runs on a CPU with about 4 GB of memory.'),
       h('li', {}, h('b', {}, 'Disk: '), 'the model files total about 10–15 GB. Install only what you need; missing features show as unavailable.')),
 
-    h('h4', {}, 'Set it up'),
+    h('h3', {}, 'Set it up'),
     h('ol', { class: 'help-steps' },
       h('li', {},
         h('b', {}, 'Get the code and create a virtual environment. '), 'Run every command from the folder that contains ', code('server/'), '.',
@@ -81,7 +81,7 @@ function aiGuide() {
       h('li', {},
         h('b', {}, 'Connect the app. '), 'Open ', h('a', { href: '#/settings' }, 'Settings'), ', turn on the local AI server, check the URL (', code('http://127.0.0.1:8765'), ') and press Test connection. Then turn on “Use my local AI server” on the Create page.')),
 
-    h('h4', {}, 'Good to know'),
+    h('h3', {}, 'Good to know'),
     h('ul', {},
       h('li', {}, 'To require a shared password, start the server with ', code('ZECOMPOSER_TOKEN'), ' set and enter the same token in Settings.'),
       h('li', {}, 'Chrome may ask to allow this site to reach devices on your local network; allow it. Safari may block an https page from calling http://127.0.0.1, so use Chrome, Edge or Firefox, or run the app locally.'),
@@ -89,7 +89,7 @@ function aiGuide() {
       h('li', {}, 'The ACE-Step adapter was written against ACE-Step’s public API and tested only with a stand-in model. If a song job fails, the error from ACE-Step is shown in the app.'),
       h('li', {}, 'All settings, such as port and model names, are listed in ', code('server/README.md'), '.')),
 
-    h('h4', {}, 'Model licenses'),
+    h('h3', {}, 'Model licenses'),
     h('ul', {},
       h('li', {}, h('b', {}, 'ACE-Step'), ' (songs, extend): Apache-2.0.'),
       h('li', {}, h('b', {}, 'Demucs'), ' (stems): MIT.'),
@@ -102,7 +102,7 @@ export function render(root, args = []) {
   const sectionEls = {};
   const section = (id, eyebrow, heading, ...body) => {
     const el = h('section', { class: 'help-section', id: `help-${id}`, 'aria-labelledby': `help-${id}-h` },
-      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, eyebrow), h('h3', { id: `help-${id}-h` }, heading)),
+      h('div', { class: 'section-head' }, h('div', { class: 'eyebrow' }, eyebrow), h('h2', { id: `help-${id}-h` }, heading)),
       ...body);
     sectionEls[id] = el;
     return el;
@@ -119,7 +119,7 @@ export function render(root, args = []) {
     if (id === 'ai') aiDetails.open = true;
     el.scrollIntoView({ behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto', block: 'start' });
     if (focus) {
-      const target = id === 'ai' ? aiDetails.querySelector('summary') : el.querySelector('h3');
+      const target = id === 'ai' ? aiDetails.querySelector('summary') : el.querySelector('h2');
       if (target) {
         if (!target.hasAttribute('tabindex') && target.tagName !== 'SUMMARY') target.setAttribute('tabindex', '-1');
         target.focus({ preventScroll: true });
@@ -140,7 +140,7 @@ export function render(root, args = []) {
 
   mount(root,
     h('div', { class: 'page-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Support'), h('h2', {}, 'Help & ', h('span', { class: 'em' }, 'FAQ')),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Support'), h('h1', {}, 'Help & ', h('span', { class: 'em' }, 'FAQ')),
         h('p', { class: 'muted' }, 'How ZECOMPOSER works, where your songs live, and how to add real AI vocals.'))),
     toc,
 

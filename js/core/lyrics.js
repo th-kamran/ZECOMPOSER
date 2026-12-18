@@ -19,7 +19,9 @@ export function parseLyrics(text = '') {
     if (tag) {
       const name = tag[1].toLowerCase().replace(/\d+/g, '').trim();
       const type = (Object.hasOwn(TAG_MAP, name) && TAG_MAP[name]) || Object.entries(TAG_MAP).find(([k]) => name.startsWith(k))?.[1] || 'verse';
-      cur = { type, lines: [] };
+      // `tag` keeps the user's own tag line ("[Hook]", "(Refrain)", "Verse 2:")
+      // so lyrics written back after trimming keep their own names.
+      cur = { type, lines: [], tag: line };
       sections.push(cur);
       continue;
     }
