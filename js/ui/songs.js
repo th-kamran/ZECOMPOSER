@@ -10,6 +10,7 @@ import { compose, normalizeSpec } from '../core/composer.js';
 import { describeSpec } from '../core/prompt.js';
 import { GENRES, MOODS, NOTE_NAMES } from '../core/theory.js';
 import { renderScore, STEMS, STEM_LABELS } from '../audio/render.js';
+import { createRenderQueue, abortError, isAbortError } from '../audio/render-queue.js';
 import { encodeWav } from '../export/wav.js';
 import { encodeMp3 } from '../export/mp3.js';
 import { scoreToMidi } from '../export/midi.js';
@@ -19,13 +20,12 @@ import { coverBlob, drawCover } from '../media/art.js';
 import { getSettings } from '../store/settings.js';
 import { downloadBlob, safeFileName, toast } from './dom.js';
 
-export { STEMS, STEM_LABELS };
+export { STEMS, STEM_LABELS, isAbortError };
 
 const LEAD_IN = 0.05;
 const cache = new Map(); // id -> { mix, stems, sampleRate, duration, score, lyricLines }
 const MAX_CACHE = 3; // full renders with stems
-let queue = Promise.resolve();
-const inflight = new Map();
+const renders = createRenderQueue();
 
 export function songTitle(song) { return song?.spec?.title || 'Untitled'; }
 export function songSubtitle(song) {
@@ -75,34 +75,28 @@ function remember(id, value) {
 }
 export function forget(id) { cache.delete(id); }
 
-// Render (or fetch from cache). Renders run one at a time.
-export function renderSong(song, { onProgress } = {}) {
+// Render (or fetch from cache). Renders run one at a time, and callers for
+// the same song share one render. Pass a signal to stop waiting: the render
+// is cancelled once no caller is waiting for it any more. Callers without a
+// signal (downloads) are never cancelled.
+export function renderSong(song, { onProgress, signal } = {}) {
   const hit = cache.get(song.id);
   if (hit) { remember(song.id, hit); onProgress && onProgress(1); return Promise.resolve(hit); }
-  if (inflight.has(song.id)) {
-    const p = inflight.get(song.id);
-    if (onProgress) p.listeners.add(onProgress);
-    return p.promise;
-  }
-  const listeners = new Set(onProgress ? [onProgress] : []);
-  const report = (v) => listeners.forEach((fn) => { try { fn(v); } catch { /* ignore */ } });
-  const promise = (queue = queue.catch(() => {}).then(async () => {
+  return renders.request(song.id, async (report, jobSignal) => {
     report(0.01);
-    const out = song.source === 'ai' ? await decodeAiSong(song) : await renderEngineSong(song, report);
+    const out = song.source === 'ai' ? await decodeAiSong(song) : await renderEngineSong(song, report, jobSignal);
+    // Nobody wants it any more: don't push a wanted song out of the cache.
+    if (jobSignal.aborted) throw abortError(jobSignal);
     remember(song.id, out);
     report(1);
     return out;
-  }));
-  const entry = { promise, listeners };
-  inflight.set(song.id, entry);
-  promise.finally(() => inflight.delete(song.id));
-  return promise;
+  }, { signal, onProgress });
 }
 
-async function renderEngineSong(song, report) {
+async function renderEngineSong(song, report, signal) {
   const score = compose(song.spec);
   report(0.03);
-  const r = await renderScore(score, { onProgress: (v) => report(0.03 + v * 0.95) });
+  const r = await renderScore(score, { signal, onProgress: (v) => report(0.03 + v * 0.95) });
   const spb = 60 / score.bpm;
   const lyricLines = score.lyricLines.map((l) => ({ t: LEAD_IN + l.t * spb, d: l.d * spb, text: l.text, section: l.section }));
   if (!song.duration || Math.abs(song.duration - r.duration) > 0.5) song.duration = r.duration;
@@ -224,7 +218,7 @@ export async function withProgressToast(label, fn) {
     return out;
   } catch (e) {
     t.remove();
-    toast(e.message || String(e), 'error', 7000);
+    if (!isAbortError(e)) toast(e.message || String(e), 'error', 7000);
     throw e;
   }
 }

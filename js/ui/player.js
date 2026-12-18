@@ -2,7 +2,7 @@
 // mixer when stem mode is on. One AudioContext for the whole app.
 
 import { h, icon, iconBtn, fmtTime, toast } from './dom.js';
-import { renderSong, songTitle, songSubtitle, coverCanvas, STEMS } from './songs.js';
+import { renderSong, songTitle, songSubtitle, coverCanvas, STEMS, isAbortError } from './songs.js';
 
 const listeners = new Set();
 let ctx = null;
@@ -20,6 +20,7 @@ let offset = 0;
 let volume = 0.9;
 let queue = [];
 let loading = null;
+let loadAbort = null; // gives up on the render of the song being loaded
 let bar = null;
 let raf = 0;
 
@@ -121,9 +122,16 @@ export async function play(s, { at = 0, stems = false } = {}) {
   showBar();
   const token = {};
   loading = token;
+  progressHint = 0;
   emit();
+  // Join the new render before giving up on the old one, so pressing play
+  // again on the song that is loading keeps its render going.
+  const prev = loadAbort;
+  loadAbort = new AbortController();
+  const pending = renderSong(s, { signal: loadAbort.signal, onProgress: (v) => { if (loading === token) { progressHint = v; emit(); } } });
+  prev?.abort();
   try {
-    const r = await renderSong(s, { onProgress: (v) => { if (loading === token) { progressHint = v; emit(); } } });
+    const r = await pending;
     if (loading !== token) return; // another song was chosen meanwhile
     data = r;
     buffers = { mix: toBuffer(r.mix, r.sampleRate), stems: null };
@@ -132,8 +140,9 @@ export async function play(s, { at = 0, stems = false } = {}) {
     startAt(at);
     mediaSession();
   } catch (e) {
-    if (loading === token) loading = null;
-    toast('Could not play this song: ' + (e.message || e), 'error', 7000);
+    if (loading !== token) return; // given up for another song or unloaded
+    loading = null;
+    if (!isAbortError(e)) toast('Could not play this song: ' + (e.message || e), 'error', 7000);
     emit();
   }
 }
@@ -184,7 +193,13 @@ export function setVolume(v) {
   if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.02);
 }
 export function stop() { pause(); offset = 0; emit(); }
-export function unload(id) { if (song && song.id === id) { stop(); loading = null; song = null; data = null; buffers = null; hideBar(); emit(); } }
+export function unload(id) {
+  if (!song || song.id !== id) return;
+  stop();
+  loadAbort?.abort(); loadAbort = null;
+  loading = null; song = null; data = null; buffers = null;
+  hideBar(); emit();
+}
 export function playingData() { return data; }
 
 function mediaSession() {

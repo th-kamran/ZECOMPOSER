@@ -115,7 +115,7 @@ your local network; allow it. Safari may block an `https://` page from calling
 | Variable | Default | Meaning |
 |---|---|---|
 | `HOST` / `PORT` | `127.0.0.1` / `8765` | Where `python -m server` listens |
-| `ZECOMPOSER_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,https://th-kamran.github.io` | Web origins allowed to call the server (comma separated) |
+| `ZECOMPOSER_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,https://zemu-seven.vercel.app,https://th-kamran.github.io` | Web origins allowed to call the server (comma separated) |
 | `ZECOMPOSER_TOKEN` | *(unset)* | If set, every `/api` call except `/api/health` needs header `X-Zecomposer-Token` |
 | `ZECOMPOSER_ALLOWED_HOSTS` | `127.0.0.1,localhost,::1` | Accepted `Host` headers (blocks DNS-rebinding attacks). Add your LAN name/IP if you bind elsewhere |
 | `ZECOMPOSER_OUTPUT_DIR` | system temp dir `/zecomposer-outputs` | Where job files live; deleted 1 h after a job finishes and on restart |

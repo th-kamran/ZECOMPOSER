@@ -508,8 +508,8 @@ def test_cors_allowed_and_disallowed(make_client):
     assert "access-control-allow-origin" not in r.headers
     r = c.get("/api/health", headers={"Origin": ALLOWED})
     assert r.headers["access-control-allow-origin"] == ALLOWED
-    r = c.get("/api/health", headers={"Origin": "https://th-kamran.github.io"})
-    assert r.headers["access-control-allow-origin"] == "https://th-kamran.github.io"
+    r = c.get("/api/health", headers={"Origin": "https://zemu-seven.vercel.app"})
+    assert r.headers["access-control-allow-origin"] == "https://zemu-seven.vercel.app"
 
 
 def test_private_network_preflight(make_client):

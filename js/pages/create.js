@@ -8,7 +8,7 @@ import { ENGINES, MAX_SONG_SECONDS } from '../core/composer.js';
 import { parsePrompt, titleCase } from '../core/prompt.js';
 import { writeLyrics, parseLyrics } from '../core/lyrics.js';
 import { randomSeed } from '../core/rng.js';
-import { makeSong, renderSong } from '../ui/songs.js';
+import { makeSong, renderSong, isAbortError } from '../ui/songs.js';
 import { songRow, setNewSongHandler } from '../ui/songcard.js';
 import * as player from '../ui/player.js';
 import { listSongs, saveSong, wasDeleted, newId, onChange as onLibraryChange } from '../store/library.js';
@@ -44,6 +44,9 @@ export function render(root, args, state) {
   if (state?.reuse?.spec?.engine) form.engine = state.reuse.spec.engine;
   if (state?.prefill) Object.assign(form, state.prefill);
 
+  // Leaving the page gives up on the renders it started (the player and
+  // downloads keep their own).
+  const left = new AbortController();
   const list = h('div', { class: 'song-list', 'aria-live': 'polite' });
   const rows = new Map();
   let songs = [];
@@ -201,7 +204,7 @@ export function render(root, args, state) {
         const row = rows.get(s.id);
         row && row.setProgress(0.01);
         try {
-          const r = await renderSong(s, { onProgress: (v) => row && row.setProgress(v) });
+          const r = await renderSong(s, { signal: left.signal, onProgress: (v) => row && row.setProgress(v) });
           row && row.setProgress(1);
           if (r.score?.capped && s === made[0]) toast(`Songs can be up to ${MAX_SONG_SECONDS / 60} minutes long, so the end of these lyrics was left out.`, '', 8000);
           // The song may have been deleted while it rendered: don't bring it back.
@@ -209,6 +212,7 @@ export function render(root, args, state) {
           await saveSong(s).catch(() => {});
           if (!autoplayed && !player.state().playing) { autoplayed = true; player.setQueue(songs); player.play(s); }
         } catch (e) {
+          if (isAbortError(e)) break;
           row && row.setProgress(1);
           toast('Could not make this song: ' + (e.message || e), 'error', 8000);
         }
@@ -260,11 +264,11 @@ export function render(root, args, state) {
     addSong(s, true);
     const row = rows.get(s.id);
     try {
-      await renderSong(s, { onProgress: (v) => row && row.setProgress(v) }); row && row.setProgress(1);
+      await renderSong(s, { signal: left.signal, onProgress: (v) => row && row.setProgress(v) }); row && row.setProgress(1);
       if (wasDeleted(s)) return; // deleted while it rendered
       saveSong(s).catch(() => {}); player.play(s);
     }
-    catch (e) { row && row.setProgress(1); toast(e.message || String(e), 'error'); }
+    catch (e) { if (isAbortError(e)) return; row && row.setProgress(1); toast(e.message || String(e), 'error'); }
   });
 
   drawPanel();
@@ -290,5 +294,5 @@ export function render(root, args, state) {
     if (!songs.length) showEmpty();
   });
 
-  return () => { setNewSongHandler(undefined); unsubLibrary(); };
+  return () => { left.abort(); setNewSongHandler(undefined); unsubLibrary(); };
 }
