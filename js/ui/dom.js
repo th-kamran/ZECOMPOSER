@@ -99,19 +99,24 @@ export function toast(msg, kind = '', ms = 4200) {
 // ---- modal ----
 export function modal(content, { small = false, onClose, label = 'Dialog' } = {}) {
   const prevFocus = document.activeElement;
-  const box = h('div', { class: `modal ${small ? 'small' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label });
+  const box = h('div', { class: `modal ${small ? 'small' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: '-1' });
   const back = h('div', { class: 'modal-back' }, box);
   const close = () => {
     back.remove();
     document.removeEventListener('keydown', onKey);
     onClose && onClose();
-    if (prevFocus && prevFocus.focus) prevFocus.focus();
+    // The opener may be gone (a menu item): fall back to the dialog underneath.
+    if (prevFocus && prevFocus.isConnected && prevFocus !== document.body && prevFocus.focus) prevFocus.focus();
+    else [...document.querySelectorAll('.modal')].pop()?.focus();
   };
   const onKey = (e) => {
-    if (e.key === 'Escape') close();
+    // Only the top dialog reacts, and Escape in an open menu closes just the menu.
+    if ([...document.querySelectorAll('.modal-back')].pop() !== back) return;
+    if (e.key === 'Escape') { if (!openMenu) close(); return; }
     if (e.key === 'Tab') {
       const f = [...box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
+      if (!box.contains(document.activeElement)) { e.preventDefault(); closeMenu(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); return; }
       if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
     }

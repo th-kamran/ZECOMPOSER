@@ -29,7 +29,10 @@ let cleanup = null;
 let routeToken = 0;
 
 async function route() {
-  const { name, args } = parseHash();
+  const parsed = parseHash();
+  // Route names come from the URL: only real pages count ("#/constructor" is not one).
+  const name = parsed.name === 'home' || parsed.name === 's' || Object.hasOwn(PAGES, parsed.name) ? parsed.name : '404';
+  const { args } = parsed;
   const state = takeState();
   const token = ++routeToken;
   if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
@@ -37,13 +40,13 @@ async function route() {
     const on = a.getAttribute('href') === `#/${name}`;
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  document.title = `${TITLES[name] || 'ZECOMPOSER'} · ZECOMPOSER`;
+  document.title = `${(Object.hasOwn(TITLES, name) && TITLES[name]) || 'Page not found'} · ZECOMPOSER`;
   const page = h('div', { class: 'page' });
   mount(main, page);
   window.scrollTo(0, 0);
   try {
     if (name === 'home') cleanup = home(page);
-    else if (name === 's') cleanup = await shared(page, args);
+    else if (name === 's') { const c = await shared(page, args); if (token !== routeToken) return; cleanup = c; }
     else if (PAGES[name]) {
       const mod = await PAGES[name]();
       if (token !== routeToken) return;

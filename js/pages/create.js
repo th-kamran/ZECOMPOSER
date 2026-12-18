@@ -4,14 +4,14 @@
 
 import { h, icon, mount, seg, switchEl, field, chip, toast } from '../ui/dom.js';
 import { GENRES, MOODS, NOTE_NAMES, SCALES } from '../core/theory.js';
-import { ENGINES } from '../core/composer.js';
+import { ENGINES, MAX_SONG_SECONDS } from '../core/composer.js';
 import { parsePrompt, titleCase } from '../core/prompt.js';
 import { writeLyrics, parseLyrics } from '../core/lyrics.js';
 import { randomSeed } from '../core/rng.js';
 import { makeSong, renderSong } from '../ui/songs.js';
 import { songRow, setNewSongHandler } from '../ui/songcard.js';
 import * as player from '../ui/player.js';
-import { listSongs, saveSong, newId } from '../store/library.js';
+import { listSongs, saveSong, wasDeleted, newId, onChange as onLibraryChange } from '../store/library.js';
 import { getSettings, setSettings } from '../store/settings.js';
 import { LocalAI } from '../ai/local.js';
 
@@ -201,8 +201,11 @@ export function render(root, args, state) {
         const row = rows.get(s.id);
         row && row.setProgress(0.01);
         try {
-          await renderSong(s, { onProgress: (v) => row && row.setProgress(v) });
+          const r = await renderSong(s, { onProgress: (v) => row && row.setProgress(v) });
           row && row.setProgress(1);
+          if (r.score?.capped && s === made[0]) toast(`Songs can be up to ${MAX_SONG_SECONDS / 60} minutes long, so the end of these lyrics was left out.`, '', 8000);
+          // The song may have been deleted while it rendered: don't bring it back.
+          if (wasDeleted(s)) continue;
           await saveSong(s).catch(() => {});
           if (!autoplayed && !player.state().playing) { autoplayed = true; player.setQueue(songs); player.play(s); }
         } catch (e) {
@@ -256,7 +259,11 @@ export function render(root, args, state) {
   setNewSongHandler(async (s) => {
     addSong(s, true);
     const row = rows.get(s.id);
-    try { await renderSong(s, { onProgress: (v) => row && row.setProgress(v) }); row && row.setProgress(1); saveSong(s).catch(() => {}); player.play(s); }
+    try {
+      await renderSong(s, { onProgress: (v) => row && row.setProgress(v) }); row && row.setProgress(1);
+      if (wasDeleted(s)) return; // deleted while it rendered
+      saveSong(s).catch(() => {}); player.play(s);
+    }
     catch (e) { row && row.setProgress(1); toast(e.message || String(e), 'error'); }
   });
 
@@ -274,6 +281,14 @@ export function render(root, args, state) {
     if (!songs.length) showEmpty();
   }).catch(() => showEmpty());
 
-  // Persist chosen engine for next time
-  return () => { setNewSongHandler(undefined); };
+  // A song deleted elsewhere (its dialog, the Library page) leaves this list too.
+  const unsubLibrary = onLibraryChange(() => {
+    const gone = songs.filter((s) => wasDeleted(s));
+    if (!gone.length) return;
+    for (const s of gone) { rows.get(s.id)?.remove(); rows.delete(s.id); }
+    songs = songs.filter((s) => !wasDeleted(s));
+    if (!songs.length) showEmpty();
+  });
+
+  return () => { setNewSongHandler(undefined); unsubLibrary(); };
 }

@@ -54,10 +54,24 @@ function randomId() {
 }
 
 export function cached(id) { return cache.get(id) || null; }
+// Also bound the cache by memory: a 10-minute song with stems is ~1 GB of
+// float samples, so three of those must not stay around.
+const MAX_CACHE_BYTES = 768 * 1024 * 1024;
+const bytesOf = (r) => {
+  let n = 0;
+  for (const ch of [r.mix, ...Object.values(r.stems || {})]) for (const c of ch || []) n += c?.byteLength || 0;
+  return n;
+};
 function remember(id, value) {
   cache.delete(id);
   cache.set(id, value);
-  while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value);
+  let total = 0;
+  for (const v of cache.values()) total += bytesOf(v);
+  while (cache.size > 1 && (cache.size > MAX_CACHE || total > MAX_CACHE_BYTES)) {
+    const oldest = cache.keys().next().value;
+    total -= bytesOf(cache.get(oldest));
+    cache.delete(oldest);
+  }
 }
 export function forget(id) { cache.delete(id); }
 

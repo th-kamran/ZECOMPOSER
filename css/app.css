@@ -658,3 +658,29 @@ pre.code { background: var(--navy); color: #e6ecff; padding: 14px 16px; border-r
 /* pages: library & info (2) */
 #main:focus { outline: none; }
 .set-cap-model { display: block; font-size: 12px; color: var(--muted); }
+
+/* red-team fixes */
+/* On narrow screens the studio panel was position: static, so its glow
+   (::after, right: -140px) escaped it and, with the rotated hero cards, made
+   phones lay the page out wider than the screen (sideways panning, missed taps). */
+@media (max-width: 980px) { .studio .panel { position: relative; top: auto; } }
+@media (max-width: 980px) { .hero-art { overflow-x: clip; } }
+.modal:focus { outline: none; }
+/* The one-column hero grew to its content's min width and ran off the screen edge. */
+@media (max-width: 980px) { .hero { grid-template-columns: minmax(0, 1fr); } }
+/* Touch screens have no hover: keep the play button visible on song covers. */
+@media (hover: none) { .song .art .play-over { opacity: 1; background: rgba(9, 23, 65, 0.18); } }
+/* Contrast (WCAG AA 4.5:1 for body text): muted grey, small links, white on
+   the orange buttons and the counters inside the navy panels were below it. */
+:root { --muted: #586477; --link: #0866c4; --accent-btn: #d23a14; }
+a { color: var(--link); }
+.panel a:not(.btn) { color: #9cc8ff; }
+.btn-accent, .panel .seg button[aria-pressed="true"], .panel .seg button[aria-selected="true"] { background: var(--accent-btn); }
+.btn-accent:hover { background: #bf3411; }
+.create-btn .credits { opacity: 1; }
+.panel .counter { color: #9fb0dc; }
+.idea-tag { color: #c43510; }
+/* A long unbroken title or lyric line widened the song dialog past the screen. */
+.detail { grid-template-columns: 280px minmax(0, 1fr); }
+@media (max-width: 980px) { .detail { grid-template-columns: minmax(0, 1fr); } }
+.detail h2, .lyrics-view, .lyric-card .lyrics-edit { overflow-wrap: anywhere; }

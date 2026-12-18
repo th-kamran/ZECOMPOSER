@@ -120,6 +120,10 @@ export const MOODS = {
   uplifting: { name: 'Uplifting', scale: 'major', tempo: 1.04, bright: 1.15 },
 };
 
+// Lookups use keys from share links, backups and lyrics tags, so the tables
+// have no prototype: "__proto__", "constructor" or "toString" are not genres.
+for (const table of [SCALES, DRUMS, GENRES, MOODS]) Object.setPrototypeOf(table, null);
+
 // Build a chord (array of semitone offsets from key root) from a scale degree.
 export function chordFromDegree(scale, degree, { sevenths = false, power = false } = {}) {
   const s = SCALES[scale] || SCALES.major;

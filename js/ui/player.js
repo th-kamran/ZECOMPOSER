@@ -184,7 +184,7 @@ export function setVolume(v) {
   if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.02);
 }
 export function stop() { pause(); offset = 0; emit(); }
-export function unload(id) { if (song && song.id === id) { stop(); song = null; data = null; buffers = null; hideBar(); emit(); } }
+export function unload(id) { if (song && song.id === id) { stop(); loading = null; song = null; data = null; buffers = null; hideBar(); emit(); } }
 export function playingData() { return data; }
 
 function mediaSession() {
