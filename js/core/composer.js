@@ -16,10 +16,21 @@ const INTENSITY = { intro: 'low', verse: 'mid', prechorus: 'mid', chorus: 'high'
 const LABEL = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
 for (const table of [ENGINES, INTENSITY, LABEL]) Object.setPrototypeOf(table, null);
 
+// A number from a spec field: numbers and numeric strings only, so odd values
+// (objects, booleans, symbols) from a hand-made spec can't throw or coerce.
+const toNum = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
+export const MIN_BPM = 50;
+export const MAX_BPM = 200;
+
 // Fill defaults so a partial spec (from the UI or a share link) is complete.
+// Any input object gives a spec that compose() can use: out-of-range or
+// non-numeric values are clamped or replaced by defaults (same limits as
+// share links), so compose never throws on them.
 export function normalizeSpec(input) {
   const s = { ...input };
-  s.seed = (s.seed ?? 1) >>> 0;
+  const seed = toNum(s.seed ?? 1);
+  s.seed = Number.isFinite(seed) ? seed >>> 0 : 0;
+  for (const k of ['lyrics', 'topic', 'title']) if (s[k] != null && typeof s[k] !== 'string') delete s[k];
   const rng = new Rng(s.seed);
   s.genre = GENRES[s.genre] ? s.genre : 'pop';
   const g = GENRES[s.genre];
@@ -30,15 +41,20 @@ export function normalizeSpec(input) {
     s.scale = m.scale && (g.scales.includes(m.scale) || s.engine === 'wild' || ['minor', 'major'].includes(m.scale)) ? m.scale : rng.pick(g.scales);
     if (s.engine === 'wild' && rng.chance(0.5)) s.scale = rng.pick(Object.keys(SCALES));
   }
-  if (s.key == null || isNaN(s.key)) s.key = rng.int(0, 11);
-  if (!s.bpm) {
-    const base = rng.range(g.bpm[0], g.bpm[1]) * (m.tempo || 1) * (s.tempoHint || 1);
+  const key = toNum(s.key);
+  if (s.key == null || !Number.isFinite(key)) s.key = rng.int(0, 11);
+  else s.key = ((Math.round(key) % 12) + 12) % 12;
+  const bpm = toNum(s.bpm);
+  if (Number.isFinite(bpm) && bpm > 0) s.bpm = Math.min(MAX_BPM, Math.max(MIN_BPM, bpm));
+  else {
+    const hint = toNum(s.tempoHint);
+    const base = rng.range(g.bpm[0], g.bpm[1]) * (m.tempo || 1) * (Number.isFinite(hint) && hint ? hint : 1);
     s.bpm = Math.round(Math.max(56, Math.min(180, base)));
   }
   s.voice = s.voice === 'male' ? 'male' : 'female';
   s.instrumental = !!s.instrumental;
   s.instruments = Array.isArray(s.instruments) ? s.instruments : [];
-  s.extend = s.extend | 0;
+  s.extend = Math.max(0, Math.min(4, Math.trunc(toNum(s.extend)) || 0));
   const dur = cleanDuration(s.duration);
   if (dur) s.duration = dur; else delete s.duration;
   if (!s.instrumental && !(s.lyrics || '').trim()) {
@@ -95,11 +111,14 @@ function planSectionsUncapped(spec, rng) {
     if (!parsed.some((p) => p.type === 'intro')) plan.push({ type: 'intro', bars: 4, lines: [] });
     for (const p of parsed) plan.push({ type: p.type, bars: sectionBars(p.lines), lines: p.lines });
     const chorus = parsed.filter((p) => p.type === 'chorus').pop();
+    const ext = [];
     for (let i = 0; i < spec.extend; i++) {
-      plan.push({ type: 'break', bars: 4, lines: [] });
-      if (chorus) plan.push({ type: 'chorus', bars: Math.max(4, Math.ceil(chorus.lines.length * 2 / 4) * 4), lines: chorus.lines });
-      else plan.push({ type: 'chorus', bars: 8, lines: [] });
+      ext.push({ type: 'break', bars: 4, lines: [] });
+      if (chorus) ext.push({ type: 'chorus', bars: Math.max(4, Math.ceil(chorus.lines.length * 2 / 4) * 4), lines: chorus.lines });
+      else ext.push({ type: 'chorus', bars: 8, lines: [] });
     }
+    // Extensions go before the lyrics' own outro, never after it.
+    plan.splice(parsed.at(-1)?.type === 'outro' ? plan.length - 1 : plan.length, 0, ...ext);
     if (!parsed.some((p) => p.type === 'outro')) plan.push({ type: 'outro', bars: 4, lines: [] });
   } else {
     const core = instrumentalCore(spec, rng);
@@ -132,7 +151,7 @@ export const MIN_DURATION = 15;
 export const MAX_DURATION = MAX_SONG_SECONDS;
 
 function cleanDuration(d) {
-  const x = Number(d);
+  const x = toNum(d);
   if (!Number.isFinite(x) || x <= 0) return undefined;
   return Math.round(Math.min(MAX_DURATION, Math.max(MIN_DURATION, x)) * 10) / 10;
 }
@@ -154,12 +173,16 @@ function fitTarget(spec) {
 // [bars, penalty]: a 4-bar intro and outro are the norm.
 const INTRO_OPTS = [[4, 0], [2, 0.4], [8, 1.5], [1, 1.2], [0, 2]];
 const OUTRO_OPTS = [[4, 0], [2, 0.4], [1, 1.2], [8, 1]];
+// The lyrics' own sung intro or outro: no second intro is added, and the
+// outro only gets a few instrumental bars after its last line.
+const NO_INTRO = [[0, 0]];
+const TAIL_OPTS = [[0, 0], [2, 0.2], [4, 0.6], [1, 1.2], [8, 1.5]];
 
 // Best intro/outro around a body of `bodyBars`, with the body's own penalty.
-function frame(ft, bodyBars, pen) {
+function frame(ft, bodyBars, pen, { sungIntro = false, sungOutro = false } = {}) {
   let best = null;
-  for (const [ib, ip] of INTRO_OPTS) {
-    for (const [ob, op] of OUTRO_OPTS) {
+  for (const [ib, ip] of sungIntro ? NO_INTRO : INTRO_OPTS) {
+    for (const [ob, op] of sungOutro ? TAIL_OPTS : OUTRO_OPTS) {
       const total = ib + bodyBars + ob;
       const err = Math.abs(total * ft.spb - ft.target);
       const cost = pen + ip + op + (6 * err) / ft.tol + (err > ft.tol ? 40 + err : 0) + (total > ft.maxBars ? 1000 : 0);
@@ -169,11 +192,13 @@ function frame(ft, bodyBars, pen) {
   return best;
 }
 
-function framed(fit, body, extendItems) {
+// `tail` is the lyrics' own sung outro: it ends the song, after any
+// extensions, and takes the outro bars as instrumental bars after its lines.
+function framed(fit, body, extendItems, tail) {
   const plan = [];
   if (fit.intro) plan.push({ type: 'intro', bars: fit.intro, lines: [] });
   plan.push(...body, ...extendItems);
-  plan.push({ type: 'outro', bars: fit.outro, lines: [] });
+  plan.push(tail ? { ...tail, bars: tail.bars + fit.outro } : { type: 'outro', bars: fit.outro, lines: [] });
   return plan;
 }
 
@@ -182,14 +207,14 @@ function planToDuration(spec, rng) {
   if (!spec.instrumental) {
     const parsed = parseLyrics(spec.lyrics);
     if (parsed.some((p) => p.lines.length)) {
-      const { fit, body } = fitVocal(parsed, ft);
+      const { fit, body, tail } = fitVocal(parsed, ft);
       const chorus = parsed.filter((p) => p.type === 'chorus').pop();
       const ext = [];
       for (let i = 0; i < spec.extend; i++) {
         ext.push({ type: 'break', bars: 4, lines: [] });
         ext.push(chorus ? { type: 'chorus', bars: sectionBars(chorus.lines), lines: chorus.lines } : { type: 'chorus', bars: 8, lines: [] });
       }
-      return framed(fit, body, ext);
+      return framed(fit, body, ext, tail);
     }
   }
   const { fit, body } = fitInstrumental(instrumentalCore(spec, rng), spec.engine, ft);
@@ -287,7 +312,13 @@ function fitVocal(parsed, ft) {
           lines: halve && p.type === 'verse' && p.lines.length >= 4 ? p.lines.slice(0, Math.ceil(p.lines.length / 2)) : p.lines,
         }));
         const barsOf = items.map((it) => sectionBars(it.lines));
-        const repItem = repFor(items);
+        // The lyrics' own sung intro/outro (empty ones were filtered out):
+        // extensions go before a sung outro, and no intro is added before a
+        // sung intro.
+        const sungIntro = items[0].type === 'intro';
+        const sungOutro = items[k - 1].type === 'outro';
+        const core = sungOutro ? items.slice(0, -1) : items;
+        const repItem = repFor(core);
         const repBars = repItem ? 4 + repItem.bars : 0;
         const total = barsOf.reduce((a, b) => a + b, 0);
         const last = items[k - 1];
@@ -301,33 +332,35 @@ function fitVocal(parsed, ft) {
           const bars = total - barsOf[k - 1] + lastBars;
           if (t === 0 && bars - 8 > ft.bars + ft.tolBars + 16 && k > 1) continue;
           const rMax = repItem ? Math.min(40, Math.max(0, Math.ceil((ft.bars - bars) / repBars)) + 1) : 0;
-          const soloOk = k >= 2 && items[k - 1].type === 'chorus' && items[k - 2].type === 'chorus';
+          const soloOk = core.length >= 2 && core.at(-1).type === 'chorus' && core.at(-2).type === 'chorus';
           for (let r = 0; r <= rMax; r++) {
             for (const solo of soloOk || r ? [0, 4, 8] : [0]) {
               const bodyBars = bars + r * repBars + solo;
-              const endType = r ? 'chorus' : last.type;
+              const endType = r || sungOutro ? 'chorus' : last.type;
               const sung = r || items.some((it) => it.type === 'chorus');
               const pen = seqPen + (halve ? 1.5 : 0) + (t ? 1 + 0.4 * t : 0) + r * 1.0 + (solo ? 1 : 0)
-                + (endType === 'chorus' ? 0 : 1.5) + (hasChorus && !sung ? 2 : 0);
-              const fit = frame(ft, bodyBars, pen);
-              if (!best || fit.cost < best.fit.cost) best = { fit, items, t, r, solo, repItem };
+                + (endType === 'chorus' ? 0 : 1.5) + (hasChorus && !sung ? 2 : 0)
+                + (sungIntro && core.length === 1 ? 3 : 0); // not just the lyrics' intro
+              const fit = frame(ft, bodyBars, pen, { sungIntro, sungOutro });
+              if (!best || fit.cost < best.fit.cost) best = { fit, items, t, r, solo, repItem, sungOutro };
             }
           }
         }
       }
     }
   }
-  const { items, t, r, solo, repItem } = best;
+  const { items, t, r, solo, repItem, sungOutro } = best;
   const out = items.map((it, i) => {
     const lines = i === items.length - 1 && t ? it.lines.slice(0, it.lines.length - t) : it.lines;
     return { type: it.type, bars: sectionBars(lines), lines, fromLyrics: true };
   });
+  const tail = sungOutro ? out.pop() : null;
   const soloItem = solo && { type: solo === 8 ? 'verse' : 'break', bars: solo, lines: [] };
   if (soloItem && !r) out.splice(out.length - 1, 0, soloItem);
   for (let i = 0; i < r; i++) {
     out.push(...(i === 0 && soloItem ? [soloItem, { type: 'break', bars: 4, lines: [] }] : [{ type: 'break', bars: 4, lines: [] }]), { ...repItem });
   }
-  return { fit: best.fit, body: out };
+  return { fit: best.fit, body: out, tail };
 }
 
 const TAG_NAME = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
@@ -344,15 +377,45 @@ function writeFittedLyrics(s) {
     const bars = parseLyrics(w.text).reduce((a, p) => a + sectionBars(p.lines), 0);
     if (bars + 8 >= ft.bars || w.text.length > 4800) break;
   }
-  const { body } = fitVocal(parseLyrics(w.text), ft);
+  return { title: w.title, text: sungText(fitVocal(parseLyrics(w.text), ft)) };
+}
+
+// The sections of a fitted vocal song that come from the lyrics, written
+// back as tagged lyrics.
+function sungText({ body, tail }) {
   const out = [];
   let verse = 0;
-  for (const p of body) {
+  for (const p of tail ? [...body, tail] : body) {
     if (!p.fromLyrics) continue;
     const name = p.type === 'verse' ? `Verse ${++verse}` : TAG_NAME[p.type] || 'Verse';
     out.push(`[${name}]`, ...p.lines, '');
   }
-  return { title: w.title, text: out.join('\n').trim() };
+  return out.join('\n').trim();
+}
+
+// Lyrics trimmed to what a song with a requested duration actually sings.
+// Lyrics fitted at one tempo can be too long at another (a remix, a cover,
+// the second version on the Create page), and the song card would show lines
+// that are never sung. Trimming can change the fit, so trim until the song
+// sings every stored line. Lyrics that are already all sung come back as
+// they are; specs without a duration or lyrics are not touched.
+export function sungLyrics(input) {
+  const s = normalizeSpec(input);
+  let text = s.lyrics;
+  if (s.instrumental || !s.duration || !(text || '').trim()) return text;
+  const ft = fitTarget(s);
+  const count = (secs) => secs.reduce((a, p) => a + p.lines.length, 0);
+  // Each pass drops at least one line, so this ends.
+  for (;;) {
+    const parsed = parseLyrics(text);
+    if (!parsed.some((p) => p.lines.length)) return text;
+    const fit = fitVocal(parsed, ft);
+    const sung = count((fit.tail ? [...fit.body, fit.tail] : fit.body).filter((p) => p.fromLyrics));
+    // (Nothing sung at all: keep the lyrics rather than store none, which
+    // would have new lyrics written.)
+    if (!sung || sung === count(parsed)) return text;
+    text = sungText(fit);
+  }
 }
 
 export function compose(inputSpec) {
@@ -766,18 +829,28 @@ export function compose(inputSpec) {
           const r = new Rng(hashString(`${spec.seed}:${key}`));
           const { onsets, durs } = rhythmFor(r, syl.length, bars);
           const pitches = pitchLine(r, onsets, durs, beat, range, { up: isChorus ? 1.3 : s.type === 'bridge' ? 0.6 : 0, endTonic, keyShift: s.shift });
-          mel = { onsets, durs, pitches };
-          if (isChorus) mel.harm = harmonize(mel, beat, range, s.shift);
+          mel = { onsets, durs, pitches, harms: new Map() };
           memo.set(`${key}|${endTonic}`, mel);
         }
+        // A repeat of a line reuses its melody, but the chords under it can
+        // differ (other lines before it in the section), so the harmony is
+        // cached per chord sequence under the line.
+        let harm = null;
+        if (isChorus) {
+          const b0 = Math.floor(beat / beatsPerBar);
+          let chordKey = '';
+          for (let b = 0; b < bars; b++) chordKey += chordAtBeat((b0 + b) * beatsPerBar).deg + ',';
+          harm = mel.harms.get(chordKey);
+          if (!harm) mel.harms.set(chordKey, (harm = harmonize(mel, beat, range, s.shift)));
+        }
         lyricLines.push({ t: beat, d: bars * 4, text, section: s.label });
-        if (mel.harm && !ht) ht = track('vocalHarmony', 'vocals', 'voice', { gain: 0.5, pan: 0.22, harmony: true });
+        if (harm && !ht) ht = track('vocalHarmony', 'vocals', 'voice', { gain: 0.5, pan: 0.22, harmony: true });
         mel.onsets.forEach((o, i) => {
           if (!syl[i]) return;
           const v = 0.85 * (syl[i].first ? 1 : 0.9);
           const vowel = vowelOf(syl[i].text), cons = consonantOf(syl[i].text);
           vt.notes.push({ t: beat + o, d: mel.durs[i], m: mel.pitches[i], v, syl: syl[i].text, vowel, cons });
-          const hm = mel.harm && mel.harm[i];
+          const hm = harm && harm[i];
           if (hm != null) ht.notes.push({ t: beat + o, d: mel.durs[i], m: hm, v: v * 0.85, vowel, cons, harm: true });
         });
         beat += bars * 4;

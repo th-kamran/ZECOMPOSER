@@ -12,7 +12,7 @@ Choices made while building ZECOMPOSER, and why. Each can be revisited.
 **Why:** a song is a few KB instead of tens of MB, share links need no server, and backups stay small. Only local-AI songs keep audio.
 
 ## 3. Two versions per click
-**Choice:** Create makes two versions (same title and lyrics, different seeds), changeable to one in Settings.
+**Choice:** Create makes two versions (same title and lyrics, different seeds), changeable to one in Settings. When a length is set and version 2's tempo fits fewer lines in that time, version 2 keeps only the lines it sings, so its lyrics always match what you hear.
 **Why:** this matches how AI song tools are used: pick the better take.
 
 ## 4. Song length capped at 10 minutes
@@ -36,3 +36,7 @@ Choices made while building ZECOMPOSER, and why. Each can be revisited.
 **Choice:** when a song has a target length, the composer now fits the song to it (whole bars and sections, phrases still end on the home note), and vocal songs get a quieter harmony voice in choruses.
 **Why:** a 30-second request used to come out at about 70 seconds, and vocal songs ignored the length entirely. The harmony makes choruses lift.
 **Trade-off:** songs are rebuilt from their settings and seed, so songs saved and share links made before this change now sound a little different. New songs are stable again from here on. Custom mode with your own lyrics still lets the lyrics decide the structure.
+
+## 9. Your own [Intro] and [Outro] stay where you put them (Dec 18)
+**Choice:** when a length is set, a sung intro is never doubled, and anything added to reach the length (a solo, chorus repeats, breaks, extend) goes before a sung outro. Remixes and covers keep only the lyric lines they sing.
+**Trade-off:** shared or saved songs whose lyrics had their own [Intro] or [Outro] plus a length now sound different. Other songs are unchanged.

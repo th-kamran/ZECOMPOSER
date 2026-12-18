@@ -192,7 +192,9 @@ export function render(root, args, state) {
       let first = makeSong(specs[0]);
       made.push(first);
       for (let i = 1; i < specs.length; i++) {
-        made.push(makeSong({ ...specs[i], title: first.spec.title, lyrics: first.spec.lyrics }, { label: `v${i + 1}` }));
+        // Same lyrics, but at this version's tempo a length-fitted song may
+        // sing fewer lines: keep the ones it sings.
+        made.push(makeSong({ ...specs[i], title: first.spec.title, lyrics: first.spec.lyrics }, { label: `v${i + 1}` }, { fitLyrics: true }));
       }
       if (made.length > 1) first.label = 'v1';
       for (const s of made.slice().reverse()) addSong(s, true);

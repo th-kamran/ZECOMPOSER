@@ -6,7 +6,7 @@
 // kept in a small LRU cache because a 3-minute song with stems takes
 // hundreds of MB as float samples.
 
-import { compose, normalizeSpec } from '../core/composer.js';
+import { compose, normalizeSpec, sungLyrics } from '../core/composer.js';
 import { describeSpec } from '../core/prompt.js';
 import { GENRES, MOODS, NOTE_NAMES } from '../core/theory.js';
 import { renderScore, STEMS, STEM_LABELS } from '../audio/render.js';
@@ -44,8 +44,15 @@ export function songTags(song) {
   return out;
 }
 
-export function makeSong(spec, extra = {}) {
+// fitLyrics: the lyrics come from another song (a remix, a cover, the second
+// version on the Create page) and were fitted to its length at its tempo.
+// Keep only the lines this song sings, so the song card matches the song.
+export function makeSong(spec, extra = {}, { fitLyrics = false } = {}) {
   const full = normalizeSpec(spec);
+  if (fitLyrics) {
+    const lyrics = sungLyrics(full);
+    if (lyrics !== full.lyrics) full.lyrics = lyrics;
+  }
   return { id: extra.id || randomId(), kind: 'song', source: 'engine', spec: full, createdAt: Date.now(), favorite: false, ...extra, spec: full };
 }
 function randomId() {
@@ -84,7 +91,7 @@ export function renderSong(song, { onProgress, signal } = {}) {
   if (hit) { remember(song.id, hit); onProgress && onProgress(1); return Promise.resolve(hit); }
   return renders.request(song.id, async (report, jobSignal) => {
     report(0.01);
-    const out = song.source === 'ai' ? await decodeAiSong(song) : await renderEngineSong(song, report, jobSignal);
+    const out = song.source === 'ai' ? await decodeAiSong(song, jobSignal) : await renderEngineSong(song, report, jobSignal);
     // Nobody wants it any more: don't push a wanted song out of the cache.
     if (jobSignal.aborted) throw abortError(jobSignal);
     remember(song.id, out);
@@ -103,12 +110,31 @@ async function renderEngineSong(song, report, signal) {
   return { mix: r.mix, stems: r.stems, sampleRate: r.sampleRate, duration: r.duration, score, lyricLines };
 }
 
+// Settle with `promise`, or reject with an AbortError as soon as `signal`
+// aborts. The work behind the promise can't be stopped (decodeAudioData has
+// no cancel), but the render queue is free for the next job at once.
+function unlessAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError(signal));
+    if (signal.aborted) { promise.catch(() => {}); onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
+}
+
 let decodeCtx = null;
-async function decodeAiSong(song) {
+async function decodeAiSong(song, signal) {
   if (!song.audio) throw new Error('This song has no audio saved.');
+  if (signal?.aborted) throw abortError(signal);
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   decodeCtx = decodeCtx || new AC();
-  const buf = await decodeCtx.decodeAudioData(await song.audio.arrayBuffer());
+  const data = await unlessAborted(song.audio.arrayBuffer(), signal);
+  const buf = await unlessAborted(decodeCtx.decodeAudioData(data), signal);
+  if (signal?.aborted) throw abortError(signal);
   const L = buf.getChannelData(0).slice();
   const R = (buf.numberOfChannels > 1 ? buf.getChannelData(1) : buf.getChannelData(0)).slice();
   return { mix: [L, R], stems: null, sampleRate: buf.sampleRate, duration: buf.duration, score: null, lyricLines: aiLyricLines(song, buf.duration) };
@@ -127,7 +153,7 @@ function aiLyricLines(song, duration) {
 export function variant(song, changes, label) {
   const spec = { ...song.spec, ...changes };
   if (changes.genre && changes.genre !== song.spec.genre) { delete spec.bpm; delete spec.scale; }
-  return makeSong(spec, { parentId: song.id, label });
+  return makeSong(spec, { parentId: song.id, label }, { fitLyrics: true });
 }
 export function extendSong(song) {
   if ((song.spec.extend | 0) >= 4) throw new Error('This song is already extended as far as it goes.');
