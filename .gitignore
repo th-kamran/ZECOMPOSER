@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+server/.venv/
+server/outputs/
+__pycache__/
+*.pyc
