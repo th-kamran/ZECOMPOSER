@@ -49,7 +49,7 @@ Browsers: recent Chrome, Edge, Firefox or Safari. Lyric videos come out as MP4 i
 
 It is plain static files with no build step, so any static host works.
 
-- **Vercel (what the live site uses):** import the repository, framework preset "Other", leave the build command empty, output directory `.` (the project root). `vercel.json` only adds a few security headers. Every push to `main` redeploys.
+- **Vercel (what the live site uses):** import the repository, framework preset "Other", leave the build command empty, output directory `.` (the project root). `vercel.json` already sets this (it skips the install and build, serves the project root and adds a few security headers), and `.vercelignore` leaves the server and tests out of the deploy. Every push to `main` redeploys.
 - **Netlify or Cloudflare Pages:** no build command, publish directory `.`.
 - **GitHub Pages:** Settings → Pages → Deploy from a branch, `main`, `/ (root)`.
 

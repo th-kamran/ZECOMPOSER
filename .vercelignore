@@ -1,0 +1,4 @@
+server/
+test/
+node_modules/
+*.py
