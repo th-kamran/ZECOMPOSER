@@ -29,9 +29,13 @@ const SOFT = /^(m|n|l|r|w|y|v)/;
 // breath and consonant noise (the lead already carries the words, and doubled
 // consonants sound smeared) and uses its own vibrato rate so the two voices
 // don't wobble in lockstep. That also makes it cheaper: fewer nodes per note.
+// A note with `adlib` set is a backing ad-lib ("(oh yeah)"): it sings its own
+// words, so it keeps its consonants, but skips the breath noise and has a
+// vibrato rate of its own too.
 export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
   const f = midiToFreq(midi);
   const harm = !!note.harm;
+  const adlib = !!note.adlib;
   const vowel = note.vowel || 'a';
   const cons = (note.cons || '').toLowerCase();
   const table = (FORMANTS[voice] || FORMANTS.female)[vowel] || FORMANTS.female.a;
@@ -48,7 +52,7 @@ export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
     o.connect(mix);
   });
   // Vibrato that comes in after the note settles
-  const vib = kit.osc('sine', harm ? 4.9 : 5.4, vt, end + 0.25);
+  const vib = kit.osc('sine', harm ? 4.9 : adlib ? 5.1 : 5.4, vt, end + 0.25);
   const vg = kit.gain(0);
   vg.gain.setValueAtTime(0, vt);
   vg.gain.linearRampToValueAtTime(f * 0.014, vt + Math.min(0.45, Math.max(0.05, dur * 0.6)));
@@ -74,14 +78,16 @@ export function sing(kit, out, t, dur, midi, vel, note, voice = 'female') {
   amp.connect(out);
 
   if (harm) return;
-  // Breath through the same mouth shape
-  const n = kit.noiseSrc(vt, end + 0.1);
-  const nb = kit.filter('bandpass', table[1][0], 2);
-  const ng = kit.gain(0);
-  ng.gain.setValueAtTime(0.0001, vt);
-  ng.gain.linearRampToValueAtTime(vel * 0.025, vt + 0.05);
-  ng.gain.setTargetAtTime(0.0001, end, 0.05);
-  n.connect(nb).connect(ng).connect(out);
+  if (!adlib) {
+    // Breath through the same mouth shape
+    const n = kit.noiseSrc(vt, end + 0.1);
+    const nb = kit.filter('bandpass', table[1][0], 2);
+    const ng = kit.gain(0);
+    ng.gain.setValueAtTime(0.0001, vt);
+    ng.gain.linearRampToValueAtTime(vel * 0.025, vt + 0.05);
+    ng.gain.setTargetAtTime(0.0001, end, 0.05);
+    n.connect(nb).connect(ng).connect(out);
+  }
 
   // Consonant
   if (consLen) {

@@ -429,7 +429,9 @@ test('the 10-minute cap keeps a sung outro at the end', () => {
       const s = compose({ lyrics, instrumental, duration: 600, extend: 4, seed: 5, bpm });
       const where = `${bpm} bpm: ${s.sections.map((x) => x.type).join(' ')}`;
       assert.ok(s.seconds <= MAX_SONG_SECONDS, where);
-      assert.equal(s.capped, true, where);
+      // Either the cap cut the song, or (short lyrics) the arranged chorus
+      // repeats were chosen to fill the 10 minutes without cutting anything.
+      assert.ok(s.capped || s.seconds >= MAX_SONG_SECONDS - tolerance(MAX_SONG_SECONDS), where);
       assert.equal(s.sections.at(-1).type, 'outro', where);
       assert.deepEqual(s.lyricLines.slice(-2).map((l) => l.text), ['goodbye my friend', 'see you again'], where);
       assert.ok(s.lyricLines.at(-2).t >= s.sections.at(-1).startBeat, where);

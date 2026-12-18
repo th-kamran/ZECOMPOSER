@@ -13,7 +13,9 @@
     "test": "node --test test/*.test.mjs",
     "test:render": "node test/render-check.mjs",
     "test:ui": "node test/ui-smoke.mjs",
-    "test:a11y": "node test/a11y-audit.mjs"
+    "test:a11y": "node test/a11y-audit.mjs",
+    "test:offline": "node test/offline.mjs",
+    "precache": "node test/update-precache.mjs"
   },
   "devDependencies": {
     "puppeteer": "^26.3.0",

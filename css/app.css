@@ -329,7 +329,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ---------- create ---------- */
 .studio { display: grid; grid-template-columns: minmax(340px, 440px) 1fr; gap: 20px; align-items: start; }
-.studio .panel { position: sticky; top: 92px; max-height: calc(100vh - 110px - var(--player-h)); overflow: auto; }
+.studio .panel { position: sticky; top: 92px; max-height: calc(100vh - 110px - var(--player-h)); overflow-y: auto; overflow-x: hidden; }
 .studio .panel h2 { font-size: 26px; color: #fff; }
 .studio .panel .stack > * + * { margin-top: 16px; }
 .opt-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -734,3 +734,24 @@ p a:not(.btn):not(.chip), li a:not(.btn):not(.chip), dd a:not(.btn), td a:not(.b
   .modal-back { padding: 10px; }
   .modal { padding: 18px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
 }
+
+/* ---------- offline and install (js/pwa.js) ---------- */
+/* Quiet pill beside the brand while the device is offline. */
+.net-pill {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--navy); color: #fff;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
+}
+.net-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--accent-2); box-shadow: 0 0 0 3px rgba(255, 138, 91, 0.25); }
+/* "A new version is ready" toast with Reload / Later. */
+.toast.update { background: var(--navy); align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.toast.update .toast-msg { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.toast.update .toast-msg svg { color: var(--accent-2); flex: none; }
+.toast.update .toast-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.toast.update .btn-ghost { color: #fff; border-color: rgba(255, 255, 255, 0.3); }
+.toast.update .btn-ghost:hover { background: rgba(255, 255, 255, 0.1); }
+.pwa-steps { margin-top: 4px; }
+.pwa-more { font-size: 14px; }
+.pwa-more summary { cursor: pointer; font-weight: 600; padding: 10px 0; line-height: 20px; }
+.pwa-more[open] summary { margin-bottom: 6px; }

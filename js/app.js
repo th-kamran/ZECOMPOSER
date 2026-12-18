@@ -10,6 +10,7 @@ import { makeSong } from './ui/songs.js';
 import { songRow } from './ui/songcard.js';
 import { saveSong } from './store/library.js';
 import * as player from './ui/player.js';
+import { initPwa } from './pwa.js';
 
 const PAGES = {
   create: () => import('./pages/create.js'),
@@ -153,3 +154,5 @@ window.addEventListener('unhandledrejection', (e) => {
   if (msg && e.reason?.name !== 'AbortError') toast(msg, 'error', 7000);
 });
 route();
+// Offline copy, update prompt and the offline pill (see sw.js).
+initPwa();

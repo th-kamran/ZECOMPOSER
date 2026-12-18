@@ -4,7 +4,7 @@
 
 import { Rng, hashString } from './rng.js';
 import { GENRES, MOODS, DRUMS, SCALES, chordFromDegree, scaleNotes } from './theory.js';
-import { parseLyrics, lineSyllables, vowelOf, consonantOf, writeLyrics } from './lyrics.js';
+import { parseLyrics, lineSyllables, leadSyllables, lineParts, vowelOf, consonantOf, writeLyrics } from './lyrics.js';
 
 export const ENGINES = {
   lite: { name: 'ZE-1 Lite', note: 'Fast, about a minute' },
@@ -13,9 +13,11 @@ export const ENGINES = {
 };
 
 // 'solo' is an instrumental solo in a vocal song: the lead instrument plays
-// the chorus motif over the chorus chords. Lyrics never make one.
-const INTENSITY = { intro: 'low', verse: 'mid', prechorus: 'mid', chorus: 'high', bridge: 'low', break: 'low', drop: 'high', outro: 'low', solo: 'mid' };
-const LABEL = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro', solo: 'Solo' };
+// the chorus motif over the chorus chords. Lyrics never make one. 'build' is
+// a build-up into the last chorus of a long song: a rising snare roll and a
+// pulsing bass. Lyrics never make one either.
+const INTENSITY = { intro: 'low', verse: 'mid', prechorus: 'mid', chorus: 'high', bridge: 'low', break: 'low', drop: 'high', outro: 'low', solo: 'mid', build: 'mid' };
+const LABEL = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro', solo: 'Solo', build: 'Build-up' };
 for (const table of [ENGINES, INTENSITY, LABEL]) Object.setPrototypeOf(table, null);
 
 // A number from a spec field: numbers and numeric strings only, so odd values
@@ -76,7 +78,9 @@ export function normalizeSpec(input) {
 // whatever comes just before it (chorus repeats, extensions, late sections).
 // The last section that fits keeps only the lyric lines that fit.
 export const MAX_SONG_SECONDS = 600;
-const lineBars = (l) => (lineSyllables(l).length > 13 ? 4 : 2);
+// Ad-libs in round brackets are echoed by a backing voice and take no time
+// of their own, so only the lead's syllables count.
+const lineBars = (l) => (leadSyllables(l).length > 13 ? 4 : 2);
 
 // The first lines of a sung section that fit in `room` bars (whole 4-bar
 // blocks), or null when not even one line fits.
@@ -104,11 +108,13 @@ function capPlan(plan, bpm) {
     if (part) out.push(part);
     break;
   }
-  // A break whose chorus was cut would lead into nothing: the outro follows
-  // the last sung or full section instead.
-  while (out.length > 1 && out.at(-1).type === 'break' && !out.at(-1).lines.length) out.pop();
+  // A break (or another lead-in of a long song's arrangement) whose chorus
+  // was cut would lead into nothing: the outro follows the last sung or full
+  // section instead.
+  while (out.length > 1 && ((out.at(-1).type === 'break' && !out.at(-1).lines.length) || out.at(-1).leadIn)) out.pop();
   if (outro) out.push(outro);
   out.capped = true;
+  if (plan.arranged) out.arranged = true;
   return out;
 }
 
@@ -126,11 +132,18 @@ function planSectionsUncapped(spec, rng) {
     if (!parsed.some((p) => p.type === 'intro')) plan.push({ type: 'intro', bars: 4, lines: [] });
     for (const p of parsed) plan.push({ type: p.type, bars: sectionBars(p.lines), lines: p.lines });
     const chorus = parsed.filter((p) => p.type === 'chorus').pop();
-    const ext = [];
-    for (let i = 0; i < spec.extend; i++) {
-      ext.push({ type: 'break', bars: 4, lines: [] });
-      if (chorus) ext.push({ type: 'chorus', bars: Math.max(4, Math.ceil(chorus.lines.length * 2 / 4) * 4), lines: chorus.lines });
-      else ext.push({ type: 'chorus', bars: 8, lines: [] });
+    let ext = [];
+    if (spec.extend >= 2) {
+      // Two or more extensions: varied, like a long fitted song.
+      const c = chorus ? { bars: Math.max(4, Math.ceil(chorus.lines.length * 2 / 4) * 4), lines: chorus.lines } : { bars: 8, lines: [] };
+      ext = arrangeRepeats(spec.extend, arrangeContext(spec, c, parsed));
+      plan.arranged = true;
+    } else {
+      for (let i = 0; i < spec.extend; i++) {
+        ext.push({ type: 'break', bars: 4, lines: [] });
+        if (chorus) ext.push({ type: 'chorus', bars: Math.max(4, Math.ceil(chorus.lines.length * 2 / 4) * 4), lines: chorus.lines });
+        else ext.push({ type: 'chorus', bars: 8, lines: [] });
+      }
     }
     // Extensions go before the lyrics' own outro, never after it.
     plan.splice(parsed.at(-1)?.type === 'outro' ? plan.length - 1 : plan.length, 0, ...ext);
@@ -222,20 +235,27 @@ function planToDuration(spec, rng) {
   if (!spec.instrumental) {
     const parsed = parseLyrics(spec.lyrics);
     if (parsed.some((p) => p.lines.length)) {
-      const { fit, body, tail } = fitVocal(parsed, ft);
+      const fitted = fitVocal(parsed, ft);
+      const { fit, body, reps, tail } = fitted;
       const chorus = parsed.filter((p) => p.type === 'chorus').pop();
+      const extItem = chorus ? { type: 'chorus', bars: sectionBars(chorus.lines), lines: chorus.lines } : { type: 'chorus', bars: 8, lines: [] };
+      // Two or more chorus repeats (counting extensions): a varied
+      // arrangement, if one fits the length as well.
+      const arranged = reps.r + spec.extend >= 2 && reps.repItem && arrangeVocal(spec, ft, fitted, extItem);
+      if (arranged) return colourLong(arranged, spec);
       const ext = [];
-      for (let i = 0; i < spec.extend; i++) {
-        ext.push({ type: 'break', bars: 4, lines: [] });
-        ext.push(chorus ? { type: 'chorus', bars: sectionBars(chorus.lines), lines: chorus.lines } : { type: 'chorus', bars: 8, lines: [] });
-      }
-      return framed(fit, body, ext, tail);
+      for (let i = 0; i < spec.extend; i++) ext.push({ type: 'break', bars: 4, lines: [] }, { ...extItem });
+      return colourLong(framed(fit, [...body, ...plainRepeats(reps)], ext, tail), spec);
     }
   }
   const { fit, body } = fitInstrumental(instrumentalCore(spec, rng), spec.engine, ft);
   const ext = [];
   for (let i = 0; i < spec.extend; i++) ext.push({ type: 'verse', bars: 8, lines: [] }, { type: 'chorus', bars: 8, lines: [] });
-  return framed(fit, body, ext);
+  const varied = varyInstrumental([...body, ...ext], spec);
+  if (!varied) return framed(fit, body, ext);
+  const plan = framed(fit, varied, []);
+  plan.arranged = true;
+  return plan;
 }
 
 const CLIMAX = new Set(['chorus', 'drop']);
@@ -302,7 +322,9 @@ function fitInstrumentalSeq(seq, seqPen, full, ft) {
 // the last section cut to its first lines, an instrumental solo between two
 // choruses, and repeats of the chorus to make it longer (the first repeat
 // after a short break or an instrumental solo, the rest after a break).
-function fitVocal(parsed, ft) {
+// `spare`: the lyrics were written here with sections to spare (see
+// writeFittedLyrics), so leaving some out costs nothing.
+function fitVocal(parsed, ft, { spare = false } = {}) {
   const body = parsed.filter((p) => p.lines.length || !['intro', 'outro'].includes(p.type));
   // A repeat sings the last chorus already heard; lyrics with no sung chorus
   // at all get an instrumental one.
@@ -319,9 +341,12 @@ function fitVocal(parsed, ft) {
   // The lyrics' own sung outro: a song long enough to repeat the chorus
   // sings it rather than leaving it out for one more repeat.
   const hasSungOutro = body.at(-1)?.type === 'outro';
+  const sungCount = body.filter((p) => p.lines.length).length;
   let best = null;
   for (const [seq, seqPen] of seqs) {
     for (let k = 1; k <= seq.length; k++) {
+      // Sung sections of the lyrics this candidate leaves out.
+      const unsung = sungCount - seq.slice(0, k).filter((p) => p.lines.length).length;
       const prefix = seq.slice(0, k);
       const canHalve = prefix.some((p) => p.type === 'verse' && p.lines.length >= 4);
       for (const halve of canHalve ? [false, true] : [false]) {
@@ -360,7 +385,10 @@ function fitVocal(parsed, ft) {
               const pen = seqPen + (halve ? 1.5 : 0) + (t ? 1 + 0.4 * t : 0) + r * 1.0 + (solo ? 1 : 0)
                 + (endType === 'chorus' ? 0 : 1.5) + (hasChorus && !sung ? 2 : 0)
                 + (sungIntro && core.length === 1 ? 3 : 0) // not just the lyrics' intro
-                + (hasSungOutro && !sungOutro && r ? 3 : 0);
+                + (hasSungOutro && !sungOutro && r ? 3 : 0)
+                // Repeating the chorus while lyrics are left unsung (or
+                // verses halved) is the wrong way round: sing them first.
+                + (r && !spare ? 4 * unsung + (halve ? 3 : 0) : 0);
               const fit = frame(ft, bodyBars, pen, { sungIntro, sungOutro });
               if (!best || fit.cost < best.fit.cost) best = { fit, items, t, r, solo, repItem, sungOutro };
             }
@@ -376,19 +404,172 @@ function fitVocal(parsed, ft) {
   });
   const tail = sungOutro ? out.pop() : null;
   // The solo is its own section ('solo': the lead plays the chorus motif over
-  // the chorus chords). Between two choruses it is 4 or 8 bars. Before the
-  // first chorus repeat it takes the place of that repeat's 4-bar break, so a
-  // 4-bar solo and the break become one 8-bar solo (never 8 bars of break),
-  // and an 8-bar solo still leads into the chorus through the break. The bar
-  // counts are the ones the fit above was scored with.
-  const brk = () => ({ type: 'break', bars: 4, lines: [] });
+  // the chorus chords). Between two choruses it is 4 or 8 bars. Chorus
+  // repeats after the lyrics are returned as `reps` and laid out by the
+  // caller (plainRepeats or arrangeVocal).
   if (solo && !r) out.splice(out.length - 1, 0, { type: 'solo', bars: solo, lines: [] });
+  return { fit: best.fit, body: out, tail, reps: { r, solo: r ? solo : 0, repItem }, sungIntro: items[0].type === 'intro', sungOutro };
+}
+
+// Chorus repeats as the fit scored them: before the first repeat a solo
+// takes the place of the 4-bar break, so a 4-bar solo and the break become
+// one 8-bar solo (never 8 bars of break), and an 8-bar solo still leads into
+// the chorus through the break; the other repeats follow a break.
+function plainRepeats({ r, solo, repItem }) {
+  const out = [];
+  const brk = () => ({ type: 'break', bars: 4, lines: [] });
   for (let i = 0; i < r; i++) {
     if (i === 0 && solo) out.push({ type: 'solo', bars: 8, lines: [] }, ...(solo === 8 ? [brk()] : []));
     else out.push(brk());
     out.push({ ...repItem });
   }
-  return { fit: best.fit, body: out, tail };
+  return out;
+}
+
+// ---------- Long songs: a varied arrangement ----------
+// When the lyrics are short for the length asked for, the chorus comes back
+// several times. Rather than "break, chorus" over and over, the repeats take
+// turns with different lead-ins (an instrumental solo, a sung bridge on verse
+// lines, an instrumental interlude, a short break) and the choruses between
+// them change colour (`variant`): 'airy' (arpeggio out, drums down a level),
+// 'halftime' (half-time drums). The last chorus but one is a 'stripped'
+// breakdown (drums out, bass held), then a build-up leads into the last
+// chorus, which may lift the key where the genre suits it. Everything here
+// is seeded from the song's seed, so the same spec gives the same song.
+
+// Genres where a key lift on the last chorus suits the style, with the
+// lifts (semitones) to choose from. Loop-based, drone, trap and chilled
+// styles keep their key.
+const LIFTS = { pop: [2, 1], rock: [2], rnb: [1, 2], corporate: [2], cinematic: [1, 2], classical: [1, 2], edm: [2], synthwave: [2], jazz: [1] };
+Object.setPrototypeOf(LIFTS, null);
+const liftFor = (spec, r) => (LIFTS[spec.genre] && r.chance(0.7) ? r.pick(LIFTS[spec.genre]) : 0);
+
+function arrangeContext(spec, chorus, sections) {
+  const r = new Rng(hashString(`${spec.seed}:arrange`));
+  return {
+    chorus,
+    // Verse lines a sung bridge can reuse (a long verse gives its first half).
+    reprises: sections.filter((p) => p.type === 'verse' && p.lines.length).map((p) => (p.lines.length >= 4 ? p.lines.slice(0, Math.ceil(p.lines.length / 2)) : p.lines)),
+    ownBridge: sections.some((p) => p.type === 'bridge' && p.lines.length),
+    drums: GENRES[spec.genre].drums !== 'none',
+    lift: liftFor(spec, r),
+    seed: r.int(0, 2 ** 31),
+  };
+}
+
+// `n` chorus repeats, each with its lead-in. With two or more, the last is
+// the finale (build-up, then the chorus, lifted if `lift`); with three or
+// more, the chorus before it is the stripped breakdown. A short chorus (4
+// bars or less) is sung twice in each repeat, as short choruses usually are.
+function arrangeRepeats(n, ctx, soloFirst = 0) {
+  const r = new Rng(ctx.seed);
+  const order = r.shuffle(['solo', 'interlude', ...(ctx.reprises.length ? ['reprise'] : [])]);
+  if (soloFirst) order.unshift(...order.splice(order.indexOf('solo'), 1));
+  const colours = r.shuffle(['airy', 'halftime']);
+  const twice = ctx.chorus.bars <= 4;
+  const chorus = (extra) => {
+    const c = { type: 'chorus', bars: ctx.chorus.bars, lines: ctx.chorus.lines, ...extra };
+    if (!twice) return [c];
+    const again = { ...c };
+    delete again.lift; // the lift holds on from the first one
+    return [c, again];
+  };
+  const out = [];
+  const finale = n >= 2;
+  const middle = finale ? n - 1 : n;
+  let reprise = 0;
+  for (let i = 0; i < middle; i++) {
+    // A longer lead-in, then a 4-bar break, by turns.
+    const kind = i % 2 ? 'break' : order[(i >> 1) % order.length];
+    if (kind === 'break') out.push({ type: 'break', bars: 4, lines: [], leadIn: true });
+    else if (kind === 'solo') out.push({ type: 'solo', bars: i === 0 && soloFirst ? soloFirst : 8, lines: [], leadIn: true });
+    else if (kind === 'interlude') out.push({ type: 'bridge', bars: 8, lines: [], leadIn: true });
+    else {
+      const lines = ctx.reprises[reprise++ % ctx.reprises.length];
+      out.push({ type: ctx.ownBridge ? 'verse' : 'bridge', bars: sectionBars(lines), lines });
+    }
+    const variant = finale && n >= 3 && i === middle - 1 ? 'stripped' : i % 2 ? colours[(i >> 1) % 2] : null;
+    out.push(...chorus(variant ? { variant } : {}));
+  }
+  if (finale) {
+    out.push({ type: ctx.drums ? 'build' : 'break', bars: 4, lines: [], leadIn: true });
+    out.push(...chorus(ctx.lift ? { lift: ctx.lift } : {}));
+  }
+  return out;
+}
+
+// A fitted vocal song whose chorus repeats are arranged as above: the
+// number of repeats is chosen again for the arrangement's own lengths, and
+// the intro and outro take up the rest. Null if no arrangement meets the
+// length (the plain repeats are used then). Extensions add their length on
+// top of the requested one, as they always have.
+function arrangeVocal(spec, ft, { body, tail, reps, sungIntro, sungOutro }, extItem) {
+  const extBars = spec.extend * (4 + extItem.bars);
+  const ftx = spec.extend ? { ...ft, target: ft.target + extBars * ft.spb, bars: ft.bars + extBars } : ft;
+  const ctx = arrangeContext(spec, reps.repItem, body.filter((p) => p.fromLyrics));
+  const bodyBars = body.reduce((a, p) => a + p.bars, 0) + (tail ? tail.bars : 0);
+  let best = null;
+  for (let n = 1; n <= 80; n++) {
+    const items = arrangeRepeats(n, ctx, reps.solo);
+    const total = bodyBars + items.reduce((a, p) => a + p.bars, 0);
+    const fit = frame(ftx, total, 0.25 * n, { sungIntro, sungOutro });
+    if (!best || fit.cost < best.fit.cost) best = { fit, items, total };
+    if (total > ftx.bars + ftx.tolBars + 24) break;
+  }
+  const seconds = (best.total + best.fit.intro + best.fit.outro) * ft.spb;
+  if (Math.abs(seconds - ftx.target) > ft.tol || best.total + best.fit.intro + best.fit.outro > ft.maxBars) return null;
+  const plan = framed(best.fit, body, best.items, tail);
+  plan.arranged = true;
+  return plan;
+}
+
+// A long fitted vocal song whose lyrics have four or more choruses (long
+// written lyrics, or a plan arranged above): the lyrics' own choruses after
+// the second take turns in colour, so do every other verse after the second,
+// and a song not arranged above may lift its last chorus. Lengths are not
+// changed.
+function colourLong(plan, spec) {
+  const choruses = plan.map((p, i) => (p.type === 'chorus' && p.lines.length ? i : -1)).filter((i) => i >= 0);
+  if (choruses.length < 4) return plan;
+  const r = new Rng(hashString(`${spec.seed}:colour`));
+  const colours = r.shuffle(['airy', 'halftime']);
+  const own = choruses.slice(2, -1).filter((i) => plan[i].fromLyrics);
+  own.forEach((i, j) => { if (j % 2 === 0) plan[i] = { ...plan[i], variant: colours[(j >> 1) % 2] }; });
+  let verse = 0;
+  for (let i = 0; i < plan.length; i++) {
+    if (!(plan[i].fromLyrics && plan[i].type === 'verse')) continue;
+    if (verse >= 2 && verse % 2) plan[i] = { ...plan[i], variant: 'airy' };
+    verse++;
+  }
+  if (!plan.arranged) {
+    plan.arranged = true;
+    const lift = liftFor(spec, r);
+    if (lift) plan[choruses.at(-1)] = { ...plan[choruses.at(-1)], lift };
+  }
+  return plan;
+}
+
+// A long fitted instrumental: same idea without changing its sections'
+// lengths. Climaxes after the first take turns in colour, the 4-bar section
+// before the last one becomes a build-up after a stripped climax, and the
+// last climax may lift the key. Null for pieces with fewer than three climaxes.
+function varyInstrumental(body, spec) {
+  const climaxes = body.map((p, i) => (CLIMAX.has(p.type) ? i : -1)).filter((i) => i >= 0);
+  if (climaxes.length < 3) return null;
+  const r = new Rng(hashString(`${spec.seed}:arrange`));
+  const lift = liftFor(spec, r);
+  const colours = r.shuffle(['airy', 'halftime']);
+  const out = body.map((p) => ({ ...p }));
+  const last = climaxes.at(-1);
+  climaxes.slice(1, -1).forEach((i, j) => { if (j % 2 === 0) out[i].variant = colours[(j >> 1) % 2]; });
+  const before = out[last - 1];
+  if (GENRES[spec.genre].drums !== 'none' && before.bars === 4 && !CLIMAX.has(before.type) && climaxes.at(-2) === last - 2) {
+    out[last - 1] = { type: 'build', bars: 4, lines: [], leadIn: true };
+    out[last - 2].variant = 'stripped';
+  }
+  out.filter((p) => p.type === 'verse').forEach((p, j) => { if (j % 2) p.variant = 'airy'; });
+  if (lift) out[last].lift = lift;
+  return out;
 }
 
 const TAG_NAME = { intro: 'Intro', verse: 'Verse', prechorus: 'Pre-chorus', chorus: 'Chorus', bridge: 'Bridge', break: 'Break', drop: 'Drop', outro: 'Outro' };
@@ -406,7 +587,7 @@ function writeFittedLyrics(s) {
     const bars = parseLyrics(w.text).reduce((a, p) => a + sectionBars(p.lines), 0);
     if (bars + 8 >= ft.bars || w.text.length > 4800) break;
   }
-  return { title: w.title, text: sungText(fitVocal(parseLyrics(w.text), ft)) };
+  return { title: w.title, text: sungText(fitVocal(parseLyrics(w.text), ft, { spare: true })) };
 }
 
 // The tag line written back for a section: the lyrics' own tag ("[Hook]",
@@ -457,6 +638,19 @@ export function sungLyrics(input) {
   }
 }
 
+// A drum pattern played half-time: kick on 1 (and the "and" of 3 where the
+// kit has a kick), backbeat on 3, hats and other parts on the beat only.
+function halfTime(pat) {
+  const out = {};
+  for (const [code, steps] of Object.entries(pat)) {
+    if (code === 'k') out.k = 'x.........x.....';
+    else if (code === 's' || code === 'c') out[code] = '........x.......';
+    else if (code === 'o') out.o = '..............x.';
+    else out[code] = [...steps].map((c, i) => (i % 4 === 0 ? c : '.')).join('');
+  }
+  return out;
+}
+
 export function compose(inputSpec) {
   const spec = normalizeSpec(inputSpec);
   const rng = new Rng(spec.seed);
@@ -491,15 +685,21 @@ export function compose(inputSpec) {
   let bar = 0;
   const keyChangeAt = (engine === 'wild' || (engine === 'studio' && rng.chance(0.3)))
     ? plan.map((p, i) => (p.type === 'chorus' ? i : -1)).filter((i) => i >= 0).pop() : -1;
+  // An arranged long song decides its own key lift (see arrangeRepeats): it
+  // holds from the lifted chorus to the end.
+  let lift = 0;
   plan.forEach((p, i) => {
-    const prog = pickProg(p.type === 'intro' ? 'verse' : p.type === 'outro' || p.type === 'solo' ? 'chorus' : p.type);
-    const shift = keyChangeAt > 0 && i >= keyChangeAt && plan.filter((q) => q.type === 'chorus').length > 1 ? 2 : 0;
+    const prog = pickProg(p.type === 'intro' || p.type === 'build' ? 'verse' : p.type === 'outro' || p.type === 'solo' ? 'chorus' : p.type);
+    if (p.lift) lift = p.lift;
+    const shift = plan.arranged ? lift : keyChangeAt > 0 && i >= keyChangeAt && plan.filter((q) => q.type === 'chorus').length > 1 ? 2 : 0;
     const chords = [];
     for (let b = 0; b < p.bars; b++) {
       const idx = slowHarmony ? Math.floor(b / 2) % prog.length : b % prog.length;
       chords.push(prog[idx]);
     }
-    sections.push({ ...p, index: i, label: LABEL[p.type] || p.type, startBar: bar, startBeat: bar * beatsPerBar, chords, shift, intensity: INTENSITY[p.type] || 'mid' });
+    // A stripped breakdown is quiet; an airy chorus is a level down.
+    const intensity = p.variant === 'stripped' ? 'low' : p.variant === 'airy' && INTENSITY[p.type] === 'high' ? 'mid' : INTENSITY[p.type] || 'mid';
+    sections.push({ ...p, index: i, label: LABEL[p.type] || p.type, startBar: bar, startBeat: bar * beatsPerBar, chords, shift, intensity });
     bar += p.bars;
   });
   const totalBars = bar;
@@ -524,7 +724,7 @@ export function compose(inputSpec) {
   };
 
   const tracks = {};
-  const track = (id, stem, inst, opts = {}) => (tracks[id] ||= { id, stem, inst, notes: [], gain: opts.gain ?? 1, pan: opts.pan ?? 0, ...(opts.harmony ? { harmony: true } : {}) });
+  const track = (id, stem, inst, opts = {}) => (tracks[id] ||= { id, stem, inst, notes: [], gain: opts.gain ?? 1, pan: opts.pan ?? 0, ...(opts.harmony ? { harmony: true } : {}), ...(opts.adlib ? { adlib: true } : {}) });
   const swingT = (step) => {
     let t = step * 0.25;
     if (step % 2 === 1) t += g.swing * 0.12;
@@ -538,9 +738,11 @@ export function compose(inputSpec) {
   const dr = rng.fork('drums');
   const map = { k: 'kick', s: 'snare', c: 'clap', h: 'hat', o: 'ohat', r: 'ride', t: 'tom', T: 'tomHi', p: 'perc' };
   for (const s of sections) {
+    // A stripped breakdown has no drums at all.
+    if (s.variant === 'stripped') continue;
     let level = s.intensity;
     if (s.type === 'intro' && g.drums !== 'none') level = 'low';
-    const pat = drumStyle[level] || {};
+    const pat = s.variant === 'halftime' ? halfTime(drumStyle[level] || {}) : drumStyle[level] || {};
     for (let b = 0; b < s.bars; b++) {
       const barBeat = s.startBeat + b * 4;
       const lastBar = b === s.bars - 1;
@@ -567,6 +769,18 @@ export function compose(inputSpec) {
         const at = dr.pick([6, 10, 14]);
         for (let i = 0; i < 6; i++) track('hat', 'drums', 'hat').notes.push({ t: barBeat + at * 0.25 + i * (0.5 / 6), d: 0.08, m: 36, v: 0.5 + i * 0.06 });
       }
+      // Build-up: the second half rolls on the snare (eighths, then
+      // sixteenths in the last bar), getting louder.
+      if (s.type === 'build' && g.drums !== 'none') {
+        const inst = g.drums === 'cinematic' || g.drums === 'madal' ? 'tom' : 'snare';
+        const half = Math.max(1, s.bars >> 1);
+        const k = b - (s.bars - half);
+        if (k >= 0) {
+          const step = k === half - 1 ? 0.25 : 0.5;
+          for (let x = 0; x < 4; x += step) track(inst, 'drums', inst).notes.push({ t: barBeat + x, d: 0.2, m: 36, v: 0.35 + 0.55 * ((k * 4 + x) / (half * 4)) });
+        }
+        continue;
+      }
       const next = sections[s.index + 1];
       if (lastBar && next && ['chorus', 'drop'].includes(next.type) && g.drums !== 'none') {
         const inst = g.drums === 'cinematic' || g.drums === 'madal' ? 'tom' : 'snare';
@@ -576,7 +790,7 @@ export function compose(inputSpec) {
     // Crash at section starts with energy, riser into choruses
     if (['chorus', 'drop'].includes(s.type) && g.drums !== 'none') track('crash', 'drums', 'crash').notes.push({ t: s.startBeat, d: 4, m: 49, v: 0.7 });
     const next = sections[s.index + 1];
-    if (next && ['chorus', 'drop'].includes(next.type) && ['four', 'pop', 'trap'].includes(g.drums) && s.bars >= 4) {
+    if (next && ['chorus', 'drop'].includes(next.type) && next.variant !== 'stripped' && ['four', 'pop', 'trap'].includes(g.drums) && s.bars >= 4) {
       track('riser', 'drums', 'riser', { gain: 0.6 }).notes.push({ t: s.startBeat + (s.bars - 2) * 4, d: 8, m: 60, v: 0.6 });
     }
   }
@@ -598,6 +812,12 @@ export function compose(inputSpec) {
         const root = bassNote(ch.root);
         const fifth = root + 7 > 47 ? root - 5 : root + 7;
         const low = s.intensity === 'low';
+        // Breakdown: one held root a bar. Build-up: driving eighths.
+        if (s.variant === 'stripped') { bt.notes.push({ t: beat0, d: 3.8, m: root, v: 0.75 }); continue; }
+        if (s.type === 'build') {
+          for (let e = 0; e < 8; e++) bt.notes.push({ t: beat0 + e * 0.5, d: 0.4, m: root, v: 0.6 + 0.3 * ((b * 8 + e) / (s.bars * 8)) });
+          continue;
+        }
         if (bassInst === 'sub808') {
           const kicks = (drumStyle[s.intensity]?.k || 'x.......x.......');
           const hits = [...kicks].map((c, i) => (c === 'x' ? i : -1)).filter((i) => i >= 0);
@@ -721,9 +941,10 @@ export function compose(inputSpec) {
           }
         }
       }
-      if (pt && !(s.type === 'intro' && b === 0 && g.drums !== 'none') && (!quiet || padInst === 'drone' || g.sparse || s.type === 'bridge' || s.type === 'intro')) {
+      if (pt && !(s.type === 'intro' && b === 0 && g.drums !== 'none') && (!quiet || padInst === 'drone' || g.sparse || s.type === 'bridge' || s.type === 'intro' || s.variant === 'stripped')) {
         if (padInst === 'drone') {
-          if (b % 2 === 0) [spec.key + 36 + 12, spec.key + 43 + 12].forEach((m) => pt.notes.push({ t: beat0, d: 8, m, v: 0.5 }));
+          // The drone follows a key change, so it never clashes with it.
+          if (b % 2 === 0) [spec.key + ch.shift + 36 + 12, spec.key + ch.shift + 43 + 12].forEach((m) => pt.notes.push({ t: beat0, d: 8, m, v: 0.5 }));
         } else {
           v.forEach((m) => pt.notes.push({ t: beat0, d: 4, m: m - (padInst === 'strings' ? 0 : 12) + 12, v: quiet ? 0.45 : 0.6 }));
         }
@@ -739,6 +960,7 @@ export function compose(inputSpec) {
     const rate = spec.bpm > 110 ? 0.25 : 0.5;
     for (const s of sections) {
       if (s.intensity === 'low' && !g.sparse) continue;
+      if (s.variant === 'airy' || s.variant === 'stripped') continue;
       for (let b = 0; b < s.bars; b++) {
         const beat0 = s.startBeat + b * 4;
         const ch = chordAtBeat(beat0);
@@ -856,20 +1078,30 @@ export function compose(inputSpec) {
   const lyricLines = [];
   if (!spec.instrumental) {
     const vt = track('vocal', 'vocals', 'voice', { gain: 1 });
-    const range = melodyRange(spec.voice);
+    const baseRange = melodyRange(spec.voice);
     // Quieter harmony voice in choruses, panned a little off centre. It
     // carries the lead's vowels and consonants but no `syl`, so lyric
     // displays and MIDI lyric events come from the lead only.
     let ht = null;
+    // Ad-libs ("(oh yeah)" in the lyrics) go to a third, quieter voice on
+    // the other side, echoing the end of their line (or leading into it, for
+    // an ad-lib before the line). Like the harmony, its notes have no `syl`.
+    let at = null;
+    let adEnd = 0; // where the last ad-lib ends: the next one never overlaps it
     for (const s of sections) {
       if (!s.lines.length) continue;
       let beat = s.startBeat;
       const isChorus = s.type === 'chorus';
       s.lines.forEach((text, li) => {
-        const syl = lineSyllables(text);
+        const parts = lineParts(text);
+        const syl = lineSyllables(parts.lead);
         const bars = syl.length > 13 ? 4 : 2;
         if (!syl.length) { beat += bars * 4; return; }
         const key = `${s.type}|${li}|${text}|${s.shift}`;
+        // In an arranged song a key lift sings the same tune moved up: same
+        // seed, and the voice's range moves up with the key.
+        const seedKey = plan.arranged ? `${s.type}|${li}|${text}|0` : key;
+        const range = plan.arranged && s.shift ? [baseRange[0] + s.shift, baseRange[1] + s.shift] : baseRange;
         const endTonic = li === s.lines.length - 1;
         // A repeat of a line sings the same melody when the chords under it
         // are the same, so a chorus stays recognisable. Where they differ
@@ -880,14 +1112,15 @@ export function compose(inputSpec) {
         const melKey = `${key}|${endTonic}|${chordKeyAt(beat, bars)}`;
         let mel = memo.get(melKey);
         if (!mel) {
-          const r = new Rng(hashString(`${spec.seed}:${key}`));
+          const r = new Rng(hashString(`${spec.seed}:${seedKey}`));
           const { onsets, durs } = rhythmFor(r, syl.length, bars);
           const pitches = pitchLine(r, onsets, durs, beat, range, { up: isChorus ? 1.3 : s.type === 'bridge' ? 0.6 : 0, endTonic, keyShift: s.shift });
           mel = { onsets, durs, pitches, harm: null };
           memo.set(melKey, mel);
         }
         let harm = null;
-        if (isChorus) harm = mel.harm ||= harmonize(mel, beat, range, s.shift);
+        // A stripped breakdown chorus is sung by the lead alone.
+        if (isChorus && s.variant !== 'stripped') harm = mel.harm ||= harmonize(mel, beat, range, s.shift);
         lyricLines.push({ t: beat, d: bars * 4, text, section: s.label });
         if (harm && !ht) ht = track('vocalHarmony', 'vocals', 'voice', { gain: 0.5, pan: 0.22, harmony: true });
         mel.onsets.forEach((o, i) => {
@@ -898,6 +1131,42 @@ export function compose(inputSpec) {
           const hm = harm && harm[i];
           if (hm != null) ht.notes.push({ t: beat + o, d: mel.durs[i], m: hm, v: v * 0.85, vowel, cons, harm: true });
         });
+        if (parts.pre || parts.post) {
+          at ||= track('vocalAdlib', 'vocals', 'voice', { gain: 0.42, pan: -0.28, adlib: true });
+          const n = syl.length;
+          const last = mel.onsets[n - 1];
+          // Room (beats from the line's start): before the line, up to two
+          // beats ahead of its first syllable (not before 0 or the last
+          // ad-lib); after it, from just after its last syllable starts to
+          // the line's end. A lead-in with no room is sung after the line.
+          const room = (after) => [Math.max(after ? last + 0.5 : -2, adEnd - beat), after ? bars * 4 : 0];
+          const preSyl = lineSyllables(parts.pre);
+          const [pf, pt] = room(false);
+          const preFits = preSyl.length && preSyl.length * 0.25 <= pt - pf + 1e-9;
+          const jobs = [[preFits ? parts.pre : '', false], [preFits ? parts.post : [parts.pre, parts.post].filter(Boolean).join(' '), true]];
+          for (const [words, after] of jobs) {
+            const as = lineSyllables(words);
+            if (!as.length) continue;
+            const [from, to] = room(after);
+            let unit = 0.5;
+            if (as.length * unit > to - from) unit = 0.25;
+            const cnt = Math.min(as.length, Math.floor((to - from) / unit + 1e-9));
+            if (cnt < 1) continue;
+            // An echo starts once the lead's last note ends if it fits;
+            // a lead-in ends on the line's first beat.
+            let start = after ? Math.min(last + mel.durs[n - 1], to - cnt * unit) : to - cnt * unit;
+            start = Math.max(from, Math.ceil(start * 4 - 1e-9) / 4);
+            const onsets = [], durs = [];
+            for (let i = 0; i < cnt; i++) { onsets.push(start + i * unit); durs.push(unit * 0.9); }
+            durs[cnt - 1] = Math.max(unit * 0.9, Math.min(unit * 2, to - onsets[cnt - 1]) * 0.9);
+            const r = new Rng(hashString(`${spec.seed}:adlib:${after}:${seedKey}`));
+            const pitches = pitchLine(r, onsets, durs, beat, range, { up: 0.9, keyShift: s.shift });
+            adEnd = beat + onsets[cnt - 1] + durs[cnt - 1];
+            for (let i = 0; i < cnt; i++) {
+              at.notes.push({ t: beat + onsets[i], d: durs[i], m: pitches[i], v: 0.7 * (as[i].first ? 1 : 0.9), vowel: vowelOf(as[i].text), cons: consonantOf(as[i].text), adlib: true });
+            }
+          }
+        }
         beat += bars * 4;
       });
     }
@@ -935,7 +1204,8 @@ export function compose(inputSpec) {
     const vocalHere = !spec.instrumental && s.lines.length;
     if (vocalHere) continue;
     if (s.type === 'outro' && !spec.instrumental) continue;
-    if (s.intensity === 'low' && spec.instrumental && s.type !== 'bridge' && !g.sparse && s.type !== 'intro') continue;
+    if (s.type === 'build') continue; // the drums and bass carry a build-up
+    if (s.intensity === 'low' && spec.instrumental && s.type !== 'bridge' && !g.sparse && s.type !== 'intro' && s.variant !== 'stripped') continue;
     const type = ['drop', 'chorus', 'solo'].includes(s.type) ? 'A' : s.type === 'verse' ? 'B' : 'C';
     for (let b = 0; b < s.bars; b += 2) {
       const beat0 = s.startBeat + b * 4;
@@ -989,7 +1259,7 @@ export function compose(inputSpec) {
     beatsPerBar,
     totalBeats,
     seconds: (totalBeats * 60) / spec.bpm,
-    sections: sections.map(({ type, label, startBeat, bars, intensity, shift }) => ({ type, label, startBeat, bars, intensity, shift })),
+    sections: sections.map(({ type, label, startBeat, bars, intensity, shift, variant }) => ({ type, label, startBeat, bars, intensity, shift, ...(variant ? { variant } : {}) })),
     tracks: list,
     lyricLines,
     genre: g,

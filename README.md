@@ -43,25 +43,35 @@ Browsers: recent Chrome, Edge, Firefox or Safari. Lyric videos come out as MP4 i
 
 ## Live site
 
-**https://zemu-seven.vercel.app/** is deployed on Vercel from the `main` branch. Everything in the "In the browser" column above works there for every visitor, with nothing to install.
+**https://th-kamran.github.io/zemu/** is live on GitHub Pages and updates on every push to `main`. Everything in the "In the browser" column below works there for every visitor, with nothing to install.
+
+The Vercel project at https://zemu-seven.vercel.app/ is meant to deploy from `main` too. If it shows a 404, the Vercel project isn't linked to this repository yet: in Vercel open the project → Settings → Git → connect `th-kamran/zemu`, then redeploy.
 
 ## Deploy for free
 
 It is plain static files with no build step, so any static host works.
 
-- **Vercel (what the live site uses):** import the repository, framework preset "Other", leave the build command empty, output directory `.` (the project root). `vercel.json` already sets this (it skips the install and build, serves the project root and adds a few security headers), and `.vercelignore` leaves the server and tests out of the deploy. Every push to `main` redeploys.
+- **Vercel:** import the repository, framework preset "Other", leave the build command empty, output directory `.` (the project root). `vercel.json` already sets this (it skips the install and build, serves the project root and adds a few security headers), and `.vercelignore` leaves the server and tests out of the deploy. Every push to `main` redeploys.
 - **Netlify or Cloudflare Pages:** no build command, publish directory `.`.
-- **GitHub Pages (second free host, no extra account):** Settings → Pages → Source "Deploy from a branch" → branch `main`, folder `/ (root)` → Save. The site then appears at https://th-kamran.github.io/zemu/ within a minute or two and updates on every push to `main`. The empty `.nojekyll` file makes Pages serve the files as they are.
+- **GitHub Pages (what the live site uses, no extra account):** Settings → Pages → Source "Deploy from a branch" → branch `main`, folder `/ (root)` → Save. The site then appears at https://th-kamran.github.io/zemu/ within a minute or two and updates on every push to `main`. The empty `.nojekyll` file makes Pages serve the files as they are.
 
 The page loads its fonts from Google Fonts and falls back to system fonts without them.
 
 ### What runs where
 
-| Runs in every visitor's browser (on Vercel) | Needs the optional AI server on a computer you control |
+| Runs in every visitor's browser (on the live site) | Needs the optional AI server on a computer you control |
 |---|---|
 | Song generator, lyrics, extend/remix/cover, stems of songs made here, upload splitter (DSP), lyric videos, sound effects, all downloads, library, share links | Realistic AI vocals (ACE-Step), Demucs stem splitting, Ollama lyrics, AudioLDM2 sound effects |
 
-Vercel only serves the static files; it never runs the AI models. The AI server runs on your own computer (or a studio machine). The live site can talk to it from that same computer: open **Settings → Local AI server** and press **Test connection**. `https://zemu-seven.vercel.app` is in the server's default allowed origins. Chrome may ask to allow the site to reach devices on your network; Safari may block an `https` page from calling a local `http` server, in which case run the studio locally too (`python3 -m http.server 8080`). If the server is off or unreachable, the app says so on the Settings page and every feature falls back to the built-in browser engine.
+The host only serves the static files; it never runs the AI models. The AI server runs on your own computer (or a studio machine). The live site can talk to it from that same computer: open **Settings → Local AI server** and press **Test connection**. `https://th-kamran.github.io` and `https://zemu-seven.vercel.app` are in the server's default allowed origins. Chrome may ask to allow the site to reach devices on your network; Safari may block an `https` page from calling a local `http` server, in which case run the studio locally too (`python3 -m http.server 8080`). If the server is off or unreachable, the app says so on the Settings page and every feature falls back to the built-in browser engine.
+
+## Offline and install
+
+After the first visit the studio works without internet, and it can be installed as an app (Chrome or Edge: the install icon in the address bar; Android: menu → Install app; iPhone and iPad: Share → Add to Home Screen). Help → Offline & install and Settings → Offline and install explain it to users.
+
+- `sw.js` is a service worker. It saves every app file (the list `PRECACHE` in `sw.js`) and answers network first with a 3-second timeout, falling back to the saved copy, so a new deploy shows up at once online. Google Fonts are kept stale-while-revalidate in their own cache. Other sites, the local AI server, non-GET requests and failed answers are never cached.
+- **After adding, renaming or deleting a file under `js/`, `css/`, `vendor/` or `assets/`, run `npm run precache`** to update the list; `npm test` fails until you do. Changing the list, or `VERSION` in `sw.js`, makes a new cache, and the old one is deleted when the new worker takes over. Users then see "A new version is ready" with a Reload button.
+- The worker registers only on https or localhost, with relative paths, so it works at a site root (Vercel) and under `/zemu/` (GitHub Pages). The library stays in the browser's IndexedDB either way.
 
 ## Optional local AI server
 
@@ -79,6 +89,7 @@ Then in the app open **Settings → Local AI server**, turn it on and press **Te
 
 ```
 index.html, css/app.css      app shell and design system
+sw.js, manifest.webmanifest  offline service worker and install manifest (js/pwa.js registers it)
 js/app.js                    router, home page, shared-song page
 js/pages/                    create, lyrics, stems, video, sfx, library, explore, help, settings
 js/ui/                       DOM helpers, player, song cards and dialog, rendering and downloads
@@ -110,6 +121,7 @@ npm test                         # unit tests: exports and hardening
 npm run test:render              # renders songs in headless Chrome and checks the audio
 npm run test:ui                  # end to end: create, play, every download, share links, all pages
 npm run test:a11y                # accessibility and phone layout: axe-core, tap targets, keyboard, at 360/768/1280 px
+npm run test:offline             # service worker: works offline, under /zemu/, on a hanging network, update toast
 python -m pytest server/tests    # local AI server (pip install -r server/requirements.txt pytest)
 ```
 

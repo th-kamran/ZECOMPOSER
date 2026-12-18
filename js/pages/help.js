@@ -3,6 +3,7 @@
 // #/help/<section> scrolls to a section; #/help/ai opens the AI server guide.
 
 import { h, icon, mount } from '../ui/dom.js';
+import { installSteps, offlineFacts } from '../pwa.js';
 
 export const title = 'Help';
 
@@ -10,6 +11,7 @@ const SECTIONS = [
   ['features', 'Features'],
   ['faq', 'FAQ'],
   ['ai', 'Local AI server'],
+  ['offline', 'Offline & install'],
   ['keyboard', 'Keyboard'],
   ['privacy', 'Privacy'],
 ];
@@ -172,6 +174,13 @@ export function render(root, args = []) {
         faq('Which browsers work?',
           p('Recent versions of Chrome, Edge, Firefox and Safari, on desktop and mobile. Lyric videos save as MP4 best in Chrome, Edge and Safari; other browsers save WebM. Long songs and videos need a reasonably fast device.')),
         aiDetails)),
+
+    section('offline', 'No internet needed', 'Use it offline, install it as an app',
+      h('div', { class: 'card stack' },
+        offlineFacts(),
+        h('h3', {}, 'Install it'),
+        installSteps(),
+        p('Installing is optional: it gives ZECOMPOSER its own window and icon. Your songs stay the same either way. Offline status and an Install button are in ', h('a', { href: '#/settings' }, 'Settings'), '.'))),
 
     section('keyboard', 'Shortcuts', 'Keyboard',
       h('div', { class: 'card' },

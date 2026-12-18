@@ -6,6 +6,7 @@ import { getSettings, setSettings } from '../store/settings.js';
 import { LocalAI } from '../ai/local.js';
 import { ENGINES } from '../core/composer.js';
 import { listSongs } from '../store/library.js';
+import { onPwa, promptInstall, checkForUpdate, applyUpdate, workerVersion, installSteps, offlineFacts } from '../pwa.js';
 
 export const title = 'Settings';
 
@@ -256,6 +257,59 @@ export function render(root) {
     h('div', { class: 'stack set-body' }, storageInfo, persistState,
       h('div', { class: 'row' }, persistBtn, h('a', { class: 'btn btn-ghost', href: '#/library' }, 'Back up library'))));
 
+  // ---------- offline and install ----------
+  const offState = h('div', { class: 'set-status', 'aria-live': 'polite' });
+  const offVersion = h('p', { class: 'muted small', hidden: true });
+  const installBtn = h('button', { class: 'btn btn-dark', type: 'button', hidden: true, onClick: async () => {
+    const r = await promptInstall();
+    if (alive && r === 'dismissed') toast('Not installed. You can install it later from this page or the browser menu.', '', 5000);
+  } }, icon('download'), 'Install app');
+  const updateBtn = h('button', { class: 'btn btn-ghost', type: 'button', onClick: async () => {
+    updateBtn.disabled = true;
+    try {
+      const r = await checkForUpdate();
+      if (!alive) return;
+      if (r === 'latest') toast('You have the latest version.', 'ok');
+      else if (r === 'offline') toast('You are offline. Connect to the internet to check for updates.');
+      else if (r === 'unavailable') toast('Updates can’t be checked in this browser.');
+    } finally { if (alive) updateBtn.disabled = false; }
+  } }, 'Check for updates');
+  const reloadBtn = h('button', { class: 'btn btn-accent', type: 'button', hidden: true, onClick: () => { reloadBtn.disabled = true; applyUpdate(); } }, 'Reload to update');
+  const OFF_TEXT = {
+    checking: ['', 'Checking offline support…'],
+    installing: ['', 'Saving the studio on this device for offline use…'],
+    ready: ['ok', 'Ready to work offline. The studio is saved on this device.'],
+    insecure: ['', 'Offline use needs a secure (https) address. It works on the live site and on localhost.'],
+    unsupported: ['', 'This browser can’t keep the studio for offline use. It still works while you are online.'],
+    failed: ['bad', 'Offline use could not be set up in this browser.'],
+  };
+  let versionAsked = false;
+  const stopPwa = onPwa((st) => {
+    const [tone, text] = OFF_TEXT[st.status] || OFF_TEXT.checking;
+    mount(offState, h('span', { class: `status-dot ${tone}` }), h('span', { class: 'set-grow' },
+      text,
+      st.online ? '' : ' You are offline right now.',
+      st.installed ? ' Running as an installed app.' : ''));
+    installBtn.hidden = !st.installable || st.installed;
+    reloadBtn.hidden = !st.updateWaiting;
+    updateBtn.hidden = st.status !== 'ready' || st.updateWaiting;
+    if (st.status === 'ready' && !versionAsked) {
+      versionAsked = true;
+      workerVersion().then((v) => {
+        if (!alive || !v?.version) return;
+        offVersion.textContent = `Offline copy: version ${String(v.version).slice(0, 40)}, ${Number(v.files) || 0} files.`;
+        offVersion.hidden = false;
+      });
+    }
+  });
+  const more = (summary, body) => h('details', { class: 'pwa-more' }, h('summary', {}, summary), body);
+  const offlineCard = h('section', { class: 'card set-card', 'aria-labelledby': 'set-offline-h' },
+    h('div', { class: 'set-card-head' }, h('div', { class: 'set-ico' }, icon('download')), h('div', {}, h('h2', { id: 'set-offline-h' }, 'Offline and install'), h('p', { class: 'muted small' }, 'Use ZECOMPOSER without internet, or install it as an app.'))),
+    h('div', { class: 'stack set-body' }, offState, offVersion,
+      h('div', { class: 'row' }, installBtn, reloadBtn, updateBtn),
+      more('How to install it', installSteps()),
+      more('What works offline', offlineFacts())));
+
   // ---------- reset ----------
   function fill(v) {
     artistIn.value = v.artist;
@@ -287,7 +341,7 @@ export function render(root) {
         h('p', { class: 'muted' }, 'Saved in this browser as you change them.'))),
     h('div', { class: 'set-grid' },
       h('div', { class: 'set-col' }, studioCard, storageCard, resetCard),
-      h('div', { class: 'set-col' }, aiCard)));
+      h('div', { class: 'set-col' }, aiCard, offlineCard)));
 
   refreshStorage();
 
@@ -295,6 +349,7 @@ export function render(root) {
     // Save anything typed but not yet saved.
     saveArtist.flush(); saveUrl.flush(); saveToken.flush();
     alive = false;
+    stopPwa();
     for (const t of timers) clearTimeout(t);
     timers.clear();
     if (testCtrl) testCtrl.abort();

@@ -47,3 +47,15 @@ Choices made while building ZECOMPOSER, and why. Each can be revisited.
 
 ## 11. Accessibility and phones (Dec 18)
 **Choice:** every page has one h1, controls are at least 40 px on phones, links in text are underlined, menus open above dialogs, and reduced-motion settings are respected. `npm run test:a11y` checks every page at 360, 768 and 1280 px with axe-core.
+
+## 12. Long songs are arranged, ad-libs are backing vocals (Dec 18)
+**Choice:** short lyrics stretched to a long length sing every section first, then vary the chorus repeats (solo, sung bridge, interlude, half-time, airy, a stripped breakdown and build-up, a key lift in pop, rock and ballad styles). Lines like (oh yeah) are echoed by a quieter backing voice; (x2) and [Chorus x2] repeat instead of being sung.
+**Trade-off:** many saved songs with a length or extensions sound different; the same settings and seed still give the same song.
+
+## 13. Offline and installable (Dec 18)
+**Choice:** a service worker saves every app file so the studio opens and makes songs with no connection, and it can be installed as an app. Pages and files are network first, so a new deploy shows up straight away online, with a "new version" prompt.
+**Rule for contributors:** after adding, renaming or deleting a file under js/, css/, vendor/ or assets/, run `npm run precache` (the tests fail otherwise).
+
+## 14. GitHub Pages is the live host (Dec 18)
+**Choice:** https://th-kamran.github.io/zemu/ serves `main` with no build and no extra account, and was checked live (a song made and played, phone width). The Vercel project stays set up in `vercel.json`, but it shows a 404 until it is linked to the repository in Vercel's settings, which only the owner can do.
+**Trade-off:** none for visitors; both hosts serve the same files.

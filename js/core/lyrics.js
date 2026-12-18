@@ -6,39 +6,189 @@ import { titleCase } from './prompt.js';
 
 const TAG_MAP = {
   intro: 'intro', verse: 'verse', 'pre-chorus': 'prechorus', prechorus: 'prechorus', 'pre chorus': 'prechorus',
+  'post-chorus': 'chorus', postchorus: 'chorus', 'post chorus': 'chorus',
   chorus: 'chorus', hook: 'chorus', refrain: 'chorus', bridge: 'bridge', outro: 'outro', break: 'break', drop: 'drop', interlude: 'break',
+  instrumental: 'break', solo: 'break',
 };
+Object.setPrototypeOf(TAG_MAP, null);
 
+// A repeat count such as "x2", "2x" or "×3" (at most 8, so a typo can't ask
+// for a thousand copies; the 10-minute cap still applies after that).
+const MAX_REPEAT = 8;
+const COUNT = String.raw`(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×])`;
+// A line that is only a repeat marker: "(x2)", "x2", "[2x]", "(repeat)", "Repeat x3".
+const MARKER_LINE = new RegExp(String.raw`^[\[(]?\s*(?:${COUNT}|repeat(?:\s*[x×]?\s*(\d{1,2}))?)\s*[\])]?$`, 'i');
+// A repeat count at the end of a sung line: "sing it loud (x2)", "oh x2".
+const MARKER_END = new RegExp(String.raw`\s+[\[(]?\s*${COUNT}\s*[\])]?\s*$`, 'i');
+// A repeat count at the end of a tag's name: "Chorus x2", "Hook (2x)".
+const TAG_COUNT = new RegExp(String.raw`\s*[\[(]?\s*${COUNT}\s*[\])]?\s*$`, 'i');
+const countOf = (m) => Math.max(1, Math.min(MAX_REPEAT, Number(m[1] || m[2] || m[3] || 2)));
+
+const SECTION_WORD = String.raw`(?:pre[\s-]?chorus|post[\s-]?chorus|intro|verse|chorus|hook|refrain|bridge|outro|break|drop|interlude|instrumental|solo)`;
+// Words that may come before a section name: "[Final Chorus]", "(Last Hook)".
+const QUALIFIER = /^(?:final|last|first|second|third|fourth|main|big|double|repeat)\s+/;
+// A tag written in round brackets must name a section: "(Chorus)", "(Verse 2)",
+// "(Hook x2)", "(Verse 2: Kamran)". Anything else in round brackets, like
+// "(oh yeah)", is an ad-lib that a backing voice sings.
+const PAREN_TAG = new RegExp(String.raw`^(?:(?:final|last|first|second|third|fourth|main|big|double)\s+)?${SECTION_WORD}(?:\s*\d{1,2})?(?:\s*[\[(]?\s*${COUNT}\s*[\])]?)?\s*(?:[:\-–—].*)?$`, 'i');
+const BARE_TAG = new RegExp(String.raw`^((?:verse|chorus|bridge|intro|outro|hook|pre-chorus)\s*\d*)(?:\s*[\[(]?\s*${COUNT}\s*[\])]?)?\s*:?$`, 'i');
+const REPEAT_TAG = new RegExp(String.raw`^repeat\s+(${SECTION_WORD})(?:\s*\d{1,2})?(?:\s*[\[(]?\s*${COUNT}\s*[\])]?)?$`, 'i');
+
+// The section type a tag's name stands for ("Verse 2" -> verse, "Final
+// Chorus" -> chorus). Unknown names give verse, as they always have.
+function typeOf(name) {
+  name = name.toLowerCase().replace(TAG_COUNT, '').replace(/:.*$|\s+[-–—]\s.*$/, '').replace(/\d+/g, '').trim();
+  const bare = name.replace(QUALIFIER, '');
+  for (const n of [name, bare]) {
+    if (TAG_MAP[n]) return TAG_MAP[n];
+    const k = Object.keys(TAG_MAP).find((key) => n.startsWith(key));
+    if (k) return TAG_MAP[k];
+  }
+  // "[Guitar Solo]", "[Piano Instrumental]": an instrumental break.
+  if (/\b(?:solo|instrumental)\b/.test(name)) return 'break';
+  return 'verse';
+}
+
+// The parts of a lyric line: what the lead sings, and the ad-libs in round
+// brackets at its start ("(Hey) I love you") or end ("I love you (oh yeah)")
+// that a quieter backing voice echoes. Brackets in the middle of a line are
+// sung by the lead as before. A line that is only ad-libs (a section with
+// nothing else to sing) is sung by the lead, without the brackets.
+export function lineParts(line) {
+  let lead = String(line).trim();
+  const pre = [], post = [];
+  let m;
+  while ((m = lead.match(/^\(([^()]*)\)\s*/))) { pre.push(m[1].trim()); lead = lead.slice(m[0].length); }
+  while ((m = lead.match(/\s*\(([^()]*)\)$/))) { post.unshift(m[1].trim()); lead = lead.slice(0, lead.length - m[0].length); }
+  if (!lineSyllables(lead).length) return { lead: [...pre, lead, ...post].filter(Boolean).join(' '), pre: '', post: '' };
+  return { lead, pre: pre.filter(Boolean).join(' '), post: post.filter(Boolean).join(' ') };
+}
+
+// Syllables the lead sings on a line (ad-libs left out).
+export const leadSyllables = (line) => lineSyllables(lineParts(line).lead);
+
+const isAdlibLine = (line) => /^\(/.test(line) && !line.replace(/\([^()]*\)/g, '').trim();
+
+// Lyrics to sections. Tags are [Anything], a section name in round brackets
+// ("(Chorus)", "(Verse 2)") or a bare "Verse 2:". Whole lines in round
+// brackets that are not tags are ad-libs: they are joined to the sung line
+// before them (or the next one, at the start of a section) and echoed by a
+// backing voice, never sung as lines of their own. Repeat markers repeat
+// rather than being sung: "(x2)" after a section, or a tag like
+// "[Chorus x2]", repeats the section; "line (x2)", or "(x2)" between lines of
+// a section, repeats the line; "[Repeat Chorus]" sings the last chorus again.
 export function parseLyrics(text = '') {
   const sections = [];
   let cur = null;
-  const blocks = [];
+  let pending = []; // ad-libs waiting for the next sung line
+  let marker = 0; // an own-line repeat marker after the last line of `cur`
+  const lastSung = () => (cur && cur.lines.length ? cur : [...sections].reverse().find((s) => s.lines.length));
+  const repeatLine = (sec, n) => { const l = sec.lines.at(-1); for (let i = 1; i < n; i++) sec.lines.push(l); };
+  // At the end of a block, a marker repeats the whole section; before
+  // another line of the same block, only the line above it.
+  const settleMarker = (endOfBlock) => {
+    if (!marker || !cur) { marker = 0; return; }
+    if (endOfBlock && cur.lines.length >= 2) cur.repeat = Math.min(MAX_REPEAT, (cur.repeat || 1) * marker);
+    else repeatLine(cur, marker);
+    marker = 0;
+  };
+  // Ad-libs with no sung line after them: they echo the last sung line, or
+  // are the only thing a section sings.
+  const flushPending = () => {
+    if (!pending.length) return;
+    const target = cur && cur.lines.length ? cur : !cur ? lastSung() : null;
+    if (target) target.lines[target.lines.length - 1] += ' ' + pending.join(' ');
+    else {
+      if (!cur) { cur = { type: null, lines: [] }; sections.push(cur); }
+      cur.lines.push(...pending);
+    }
+    pending = [];
+  };
+  const startSection = (type, tag, repeat) => {
+    settleMarker(true);
+    flushPending();
+    cur = { type, lines: [], tag };
+    if (repeat > 1) cur.repeat = repeat;
+    sections.push(cur);
+  };
   for (const rawLine of text.replace(/\r/g, '').split('\n')) {
     const line = rawLine.trim();
-    const tag = line.match(/^\[([^\]]+)\]$/) || line.match(/^\(([^)]+)\)$/) || line.match(/^(verse|chorus|bridge|intro|outro|hook|pre-chorus)\s*\d*\s*:?$/i);
-    if (tag) {
-      const name = tag[1].toLowerCase().replace(/\d+/g, '').trim();
-      const type = (Object.hasOwn(TAG_MAP, name) && TAG_MAP[name]) || Object.entries(TAG_MAP).find(([k]) => name.startsWith(k))?.[1] || 'verse';
-      // `tag` keeps the user's own tag line ("[Hook]", "(Refrain)", "Verse 2:")
-      // so lyrics written back after trimming keep their own names.
-      cur = { type, lines: [], tag: line };
-      sections.push(cur);
+    const sq = line.match(/^\[([^\]]+)\]$/);
+    const rd = line.match(/^\(([^)]+)\)$/);
+    const inner = (sq || rd || [])[1]?.trim() || '';
+    let m;
+    // "[Repeat Chorus]": the last section of that type, sung again.
+    if ((sq || rd) && (m = inner.match(REPEAT_TAG))) {
+      settleMarker(true);
+      flushPending();
+      const type = typeOf(m[1]);
+      // The last section tagged with that word ("[Hook]" for "Repeat Hook"),
+      // else the last one of that type.
+      const word = m[1].toLowerCase().replace(/[\s-]/g, '');
+      const tagged = (s) => (s.tag || '').toLowerCase().replace(/[\s-]/g, '').includes(word);
+      const prior = [...sections].reverse().filter((s) => s.type === type && s.lines.length);
+      const src = prior.find(tagged) || prior[0];
+      const copies = m[2] || m[3] ? countOf(m.slice(1)) : 1;
+      if (src) for (let i = 0; i < copies; i++) sections.push({ type, lines: src.lines.slice(), ...(src.tag ? { tag: src.tag } : {}) });
+      cur = null;
       continue;
     }
-    if (!line) { cur = cur && cur.lines.length ? null : cur; continue; }
-    if (!cur) { cur = { type: null, lines: [] }; sections.push(cur); blocks.push(cur); }
-    cur.lines.push(line);
+    if ((m = line.match(MARKER_LINE))) {
+      const n = countOf(m);
+      if (cur && cur.lines.length) { settleMarker(false); marker = n; }
+      else {
+        // After a blank line: the section before it is sung again.
+        const prev = sections.at(-1);
+        if (prev && prev.lines.length) prev.repeat = Math.min(MAX_REPEAT, (prev.repeat || 1) * n);
+      }
+      continue;
+    }
+    const bare = !sq && !rd && line.match(BARE_TAG);
+    if (sq || (rd && PAREN_TAG.test(inner)) || bare) {
+      const name = sq || rd ? inner : bare[1];
+      const cm = (sq || rd ? inner : line.replace(/\s*:$/, '')).match(TAG_COUNT);
+      // `tag` keeps the user's own tag line ("[Hook]", "(Refrain)", "Verse 2:")
+      // so lyrics written back after trimming keep their own names; a repeat
+      // count is taken out of it, since the copies are written out.
+      const tag = cm ? line.replace(cm[0].replace(/^\s+/, ''), '').replace(/\s+([\])]|:)$/, '$1').replace(/\s+$/, '') : line;
+      startSection(typeOf(name), tag, cm ? countOf(cm) : 1);
+      continue;
+    }
+    if (!line) { settleMarker(true); cur = cur && cur.lines.length ? null : cur; continue; }
+    if (isAdlibLine(line)) {
+      settleMarker(false);
+      if (cur && cur.lines.length) cur.lines[cur.lines.length - 1] += ' ' + line;
+      else pending.push(line);
+      continue;
+    }
+    settleMarker(false);
+    if (!cur) { cur = { type: null, lines: [] }; sections.push(cur); }
+    let sung = line, n = 1;
+    if ((m = sung.match(MARKER_END)) && lineSyllables(sung.slice(0, m.index)).length) { n = countOf(m); sung = sung.slice(0, m.index).trim(); }
+    if (pending.length) { sung = pending.join(' ') + ' ' + sung; pending = []; }
+    cur.lines.push(sung);
+    repeatLine(cur, n);
   }
+  settleMarker(true);
+  flushPending();
   // Untagged blocks: a block that repeats is the chorus, the rest are verses.
   const seen = new Map();
   for (const s of sections) if (!s.type) {
     const k = s.lines.join('|').toLowerCase();
-    seen.set(k, (seen.get(k) || 0) + 1);
+    seen.set(k, (seen.get(k) || 0) + (s.repeat || 1));
   }
   for (const s of sections) if (!s.type) {
     s.type = seen.get(s.lines.join('|').toLowerCase()) > 1 ? 'chorus' : 'verse';
   }
-  return sections.filter((s) => s.lines.length || ['intro', 'outro', 'break', 'drop'].includes(s.type));
+  // Sections marked to repeat are written out as copies.
+  const out = [];
+  for (const s of sections) {
+    const n = s.repeat || 1;
+    delete s.repeat;
+    out.push(s);
+    for (let i = 1; i < n; i++) out.push({ ...s, lines: s.lines.slice() });
+  }
+  return out.filter((s) => s.lines.length || ['intro', 'outro', 'break', 'drop'].includes(s.type));
 }
 
 // Rough English syllable splitter: good enough to give each sung note a sound.
